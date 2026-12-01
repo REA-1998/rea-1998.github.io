@@ -1,0 +1,9 @@
+[Unit]
+Description=Roda a auditoria da virada todo dia 1º, depois das cobranças (Racha REA)
+
+[Timer]
+OnCalendar=*-*-01 08:10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

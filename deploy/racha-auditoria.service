@@ -1,0 +1,13 @@
+[Unit]
+Description=Auditoria da virada do mês — confere, corrige o que dá e avisa no Telegram (Racha REA)
+After=network-online.target racha-cobranca.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=racha
+WorkingDirectory=/opt/racha/app
+EnvironmentFile=/opt/racha/app/.env
+ExecStart=/opt/racha/venv/bin/python /opt/racha/app/auditoria_mes.py
+# 1 = achou problema e avisou no Telegram. Não é falha do serviço.
+SuccessExitStatus=0 1
