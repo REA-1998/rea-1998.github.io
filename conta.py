@@ -163,6 +163,10 @@ def extrato_corrido(regs, consumos=(), pagamentos=(), desde=None):
 
     fila, fixo_ab, credito = [], 0.0, 0.0
     for _, tipo, v, item in eventos:
+        if tipo == 0 and v < -0.009:
+            # estorno: linha negativa no BarConsumo desfaz uma cobranca. Vale como dinheiro
+            # entrando naquele momento, senao era descartada no `rest > 0.009` abaixo.
+            tipo, v = 1, -v
         if tipo == 0:                              # consumo
             rest = v
             if credito > 0:
@@ -264,6 +268,10 @@ def extrato(reg, consumos=(), pagamentos=(), ini_mes=None):
 
     fila, credito = [], 0.0   # fila = [restante, item, valor cheio], mais antigo primeiro
     for _, tipo, v, item in eventos:
+        if tipo == 0 and v < -0.009:
+            # estorno: linha negativa no BarConsumo desfaz uma cobranca. Vale como dinheiro
+            # entrando naquele momento, senao era descartada no `rest > 0.009` abaixo.
+            tipo, v = 1, -v
         if tipo == 0:
             rest = v
             if credito > 0:                       # sobra de pagamento anterior cobre o novo consumo
