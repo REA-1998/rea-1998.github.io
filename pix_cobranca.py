@@ -86,9 +86,13 @@ def _mes_anterior(mes3, ano):
 
 
 def virar_mes(sh, mes, mes3, ano):
-    """Cria as linhas do mês na aba Pagamentos (uma por atleta ativo não isento),
+    """Cria as linhas do mês na aba Pagamentos (uma por atleta ATIVO, isento incluído),
     trazendo o saldo do mês anterior como s_a e aplicando a multa de virada (R$30)
-    para quem virou o mês devendo a mensalidade. Idempotente."""
+    para quem virou o mês devendo a mensalidade. Idempotente.
+
+    O isento entra com mensalidade 0 e sem multa: a isenção é da mensalidade, não do
+    boteco. Sem a linha dele o saldo de boteco congelava no mês anterior, ele saía da aba
+    Pagar e o consumo novo não tinha onde entrar (achado de 01/12/2026)."""
     pg = sh.worksheet("Pagamentos")
     hdr = pg.row_values(1)
     recs = pg.get_all_records()
@@ -105,16 +109,17 @@ def virar_mes(sh, mes, mes3, ano):
     for a in sh.worksheet("Atletas").get_all_records():
         if str(a.get("ativo", "")).strip().lower() != "sim":
             continue
-        if str(a.get("isento_mensalidade", "")).strip().lower() == "sim":
-            continue
+        isento = str(a.get("isento_mensalidade", "")).strip().lower() == "sim"
         nome = str(a["nome"]).strip().upper()
         if nome in ja:
             continue
         sa = round(saldo.get(nome, 0.0), 2)
-        multa = 30 if sa >= 90 else 0
-        d = {"mes": mes, "atleta": nome, "s_a": sa, "mensalidade": float(MENSALIDADE),
+        multa = 30 if (sa >= 90 and not isento) else 0
+        d = {"mes": mes, "atleta": nome, "s_a": sa,
+             "mensalidade": 0.0 if isento else float(MENSALIDADE),
              "multa_chu": multa, "valor_pago": 0, "data_pgto": "",
-             "obs": f"multa de virada (devia {mes_ant})" if multa else ""}
+             "obs": ("isento de mensalidade" if isento
+                     else (f"multa de virada (devia {mes_ant})" if multa else ""))}
         novas.append([d.get(c, "") for c in hdr])
     if novas:
         pg.append_rows(novas, value_input_option="RAW")
