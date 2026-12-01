@@ -12,6 +12,9 @@ Conserta sozinho só o que é seguro e tem uma resposta certa: criar linha de at
 ficou sem ela. Todo o resto é relatado, nunca mexido — valor errado em mês fechado pode ser
 decisão do tesoureiro, e sobrescrever seria pior que avisar.
 
+Ajuste deliberado: ponha `[ajuste]` na obs da linha em Pagamentos junto com a razão. A
+conferência de s_a passa a listar aquela linha nos números, em vez de apontá-la como erro.
+
 Uso:
   python auditoria_mes.py                 # mês atual
   python auditoria_mes.py "DEZ 2026"      # um mês específico
@@ -35,6 +38,7 @@ import pix_cobranca as PC
 
 MESES3 = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"]
 CENTAVO = 0.011          # tolerância de arredondamento ao comparar saldos
+MARCA_AJUSTE = "[ajuste]"  # na obs da linha: correção deliberada, não erro a apontar
 ARQ_LOG = os.path.join(BASE, ".ultima_auditoria.json")
 
 FEITO = []               # o que o script mudou
@@ -92,9 +96,16 @@ def conferir(sh, mes, mes3, ano):
         if nome not in saldo_ant:
             continue
         esperado, veio = saldo_ant[nome], round(nf(r.get("s_a")), 2)
-        if abs(esperado - veio) > CENTAVO:
-            PROBLEMA.append("%s: s_a de %s está %.2f, mas %s fechou em %.2f (diferença %+.2f)"
-                            % (nome.title(), mes, veio, mes_ant, esperado, veio - esperado))
+        if abs(esperado - veio) <= CENTAVO:
+            continue
+        # Correção deliberada do tesoureiro não é erro. Sem esta saída, todo ajuste de saldo
+        # vira alarme permanente — e alarme falso recorrente mata a confiança no aviso.
+        if MARCA_AJUSTE in str(r.get("obs", "")).lower():
+            INFO.append("%s: s_a de %s ajustado à mão em %+.2f, com a razão na obs"
+                        % (nome.title(), mes, veio - esperado))
+            continue
+        PROBLEMA.append("%s: s_a de %s está %.2f, mas %s fechou em %.2f (diferença %+.2f)"
+                        % (nome.title(), mes, veio, mes_ant, esperado, veio - esperado))
 
     # --- 3. mensalidade e multa coerentes com a isenção
     isento = {chave(a.get("nome")): chave(a.get("isento_mensalidade")) == "SIM" for a in atl}
