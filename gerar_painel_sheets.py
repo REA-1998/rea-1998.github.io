@@ -426,6 +426,11 @@ def dados_boteco(T):
         q = C._quando_consumo(c)
         if q is None or q < ini:
             continue
+        if nf(c.get("total")) <= 0:
+            # Linha negativa e estorno: desfaz cobranca de outro mes. Nao entra aqui, senao
+            # o atleta aparece tendo "consumido" um valor negativo numa semana em que nao
+            # marcou nada (Mateus, 04/12/2026). O credito ja esta no saldo dele.
+            continue
         nome = str(c.get("atleta", "")).strip().title()
         por[nome] = por.get(nome, 0.0) + nf(c.get("total"))
     # a dívida vem da conta CORRIDA: quem virou o mês devendo bebida continua devendo
@@ -480,6 +485,8 @@ def servicos_da_semana(T, ini):
         q = C._quando_consumo(c)
         if nome not in nomes or q is None or q < ini:
             continue
+        if nf(c.get("total")) <= 0:
+            continue        # estorno nao e marcacao — ver nota no topo de dados_boteco
         qtd[nome] = qtd.get(nome, 0) + int(nf(c.get("qtd")))
         valor[nome] = round(valor.get(nome, 0.0) + nf(c.get("total")), 2)
         quem.setdefault(nome, set()).add(str(c.get("atleta", "")).strip().title())
