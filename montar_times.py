@@ -276,7 +276,8 @@ def montar(confirmados, T, n_times=None, egnaldo=None, gk_escolha=None):
     for i in range(len(gks), k):
         _av = (f"Time {times[ordem_fraco[i]]['cor'].title()} sem goleiro — linha reveza no gol.")
         avisos.append(_av)
-        avisos_grupo.append(_av)   # o grupo precisa saber que alguem da linha vai pro gol
+        # 'linha reveza no gol' NAO vai para o grupo: o Mateus tirou em
+        # 06/12/2026. A versao publicada nao leva nenhum aviso de goleiro.
 
     for t in times:
         _titulares(t)

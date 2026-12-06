@@ -1,0 +1,13 @@
+[Unit]
+Description=Confere de 2 em 2 horas se alguem confirmou presenca devendo
+
+[Timer]
+# A trava do site e so JavaScript: aba antiga ou chamada direta na URL passa por cima.
+# Esta e a rede embaixo. 12h45 do sabado pega quem confirmou em cima da hora, antes do
+# corte das 13h que monta os times.
+OnCalendar=*-*-* 08,10,12,14,16,18,20,22:05:00
+OnCalendar=Sat *-*-* 12:45:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

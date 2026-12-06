@@ -525,6 +525,19 @@ def consumo_em_aberto(T):
             for nome, e in extratos_corridos(T).items() if e["boteco_aberto"] > 0}
 
 
+def devedores_acima(T, limite=None):
+    """{Nome: valor} de quem deve ACIMA do limite — a trava de presenca do site.
+
+    Mesmo numero da aba Financeiro (saldo em aberto do mes) e mesmo critério do
+    trava_presenca.py, que desfaz no servidor o que passar pela trava do navegador: a do
+    site e so JavaScript com dados da hora em que a pagina foi gerada, entao uma aba
+    antiga passa por cima dela. Isento tem saldo 0 e nunca entra.
+    """
+    if limite is None:
+        limite = float(os.environ.get("TRAVA_PRESENCA", "90"))
+    return {x["nome"]: x["saldo"] for x in dados_financeiro(T) if x["saldo"] > limite}
+
+
 def roster_ativos(T):
     """Lista de presença derivada do cadastro: ativo=sim e joga≠não.
     Sair do racha = marcar ativo=não na aba Atletas (some de tudo)."""
@@ -549,6 +562,10 @@ def montar(T):
         "roster": roster_ativos(T),
         "posicoes": dados_posicoes(T),
         "consumo_aberto": consumo_em_aberto(T),
+        # trava de presenca por divida: valor vem do .env para o Mateus
+        # mudar o limite sem mexer em codigo
+        "trava_presenca": float(os.environ.get("TRAVA_PRESENCA", "90")),
+        "devedores_trava": devedores_acima(T),
         # teto de consumo em aberto; o texto do site le daqui pra nao ficar
         # um numero escrito na mao no HTML divergindo do que o webhook aplica
         "bar_teto": float(os.environ.get("BAR_TETO", "100")),

@@ -1,0 +1,13 @@
+[Unit]
+Description=Desfaz a presenca de quem esta devendo acima do limite (TRAVA_PRESENCA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=racha
+WorkingDirectory=/opt/racha/app
+EnvironmentFile=/opt/racha/app/.env
+ExecStart=/opt/racha/venv/bin/python trava_presenca.py
+# sai 1 quando o Apps Script recusa alguma gravacao; isso ja vai avisado no Telegram
+SuccessExitStatus=0 1

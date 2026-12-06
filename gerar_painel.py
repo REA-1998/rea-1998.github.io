@@ -802,6 +802,15 @@ function enviarRSVP(resp){
             +'Pague na aba 💳 Pagar para liberar sua presença.','erro');
     return;
   }
+  // divida acima do limite trava a confirmacao. A conta e o saldo em aberto do mes, o
+  // mesmo da aba Financeiro. Quem passar por aqui (aba antiga, chamada direta na URL) e
+  // desfeito no servidor pelo trava_presenca.py, que avisa o Mateus no Telegram.
+  const dev = (D.devedores_trava||{})[nome] || 0;
+  if(resp==='Vou' && dev > 0){
+    rsvpMsg('💳 Você está devendo R$ '+fmt(dev)+'. Acima de R$ '+fmt(D.trava_presenca||90)
+            +' a presença fica travada — acerte na aba 💳 Pagar que libera na hora.','erro');
+    return;
+  }
   if(resp==='Vou' && ATRASADOS.has(nome) && ordinalSab(sabadoAtual)>=2){
     rsvpMsg('⚠️ Você está devendo o mês anterior — acerte o Pix pra poder jogar.','erro'); return;
   }

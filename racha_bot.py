@@ -13,6 +13,7 @@ Config via .env (mesma pasta):
     GOOGLE_SA_JSON, SHEET_ID
 """
 import os
+import io
 import sys
 import json
 import base64
@@ -577,6 +578,70 @@ async def cmd_boteco(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                                         disable_web_page_preview=True)
 
 
+# ---------------- trava de presenca por divida ----------------
+# A trava vive em tres lugares e eles tem de concordar: o botao do site (JavaScript),
+# o trava_presenca.py (desfaz no servidor o que passou) e aqui. O limite e um so, do .env.
+ARQ_LIBERADOS = os.path.join(str(APP_DIR), ".liberados_presenca.json")
+LIBERADO_DIAS = 7       # uma liberacao vale por um racha, nao para sempre
+
+
+def _limite_trava():
+    return float(os.environ.get("TRAVA_PRESENCA", "90"))
+
+
+def _devedores_trava():
+    """{Nome: saldo} de quem deve acima do limite, pelo mesmo calculo do site."""
+    import gerar_painel_sheets as S
+    return S.devedores_acima(S.carregar())
+
+
+def _liberados_ler():
+    """{NOME: ISO} das liberacoes ainda validas. Arquivo corrompido nao pode travar o
+    comando: nesse caso vale como lista vazia."""
+    try:
+        with io.open(ARQ_LIBERADOS, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        return {}
+    corte = datetime.datetime.now() - datetime.timedelta(days=LIBERADO_DIAS)
+    out = {}
+    for n, q in (d or {}).items():
+        try:
+            if datetime.datetime.fromisoformat(str(q)) >= corte:
+                out[str(n).upper()] = str(q)
+        except ValueError:
+            continue
+    return out
+
+
+def _liberados_gravar(d):
+    with io.open(ARQ_LIBERADOS, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+
+
+def _liberar(nomes):
+    """Deixa estes nomes passarem pela trava do servidor por LIBERADO_DIAS dias.
+
+    Existe porque o tesoureiro pode receber em dinheiro antes de lancar: sem isto o
+    trava_presenca.py desfazia em duas horas o que ele acabou de incluir na mao."""
+    d = _liberados_ler()
+    agora = datetime.datetime.now().isoformat(timespec="seconds")
+    for n in nomes:
+        d[str(n).upper()] = agora
+    _liberados_gravar(d)
+
+
+def _revogar(nomes):
+    d = _liberados_ler()
+    mudou = False
+    for n in nomes:
+        if d.pop(str(n).upper(), None) is not None:
+            mudou = True
+    if mudou:
+        _liberados_gravar(d)
+    return mudou
+
+
 # ---------------- presenca (porta de servico da trava do site) ----------------
 def _sp_agora():
     """Agora em Brasilia. A trava do painel usa esse mesmo fuso, nao o do celular."""
@@ -726,6 +791,30 @@ async def cmd_presenca(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             "Nao reconheci nenhum nome do elenco em %r.\n"
             "Confere a grafia - eu aceito apelido (pastor, jacare, P10...)." % alvo.strip())
         return
+
+    if resposta == "Vou":
+        # Aviso, nao bloqueio: no site a trava e dura, mas aqui quem manda e o tesoureiro
+        # - ele pode ter recebido em dinheiro e ainda nao lancado. Ao incluir, LIBERA o
+        # nome, senao o trava_presenca.py desfaria isto na proxima rodada.
+        try:
+            deve = await asyncio.to_thread(_devedores_trava)
+        except Exception as e:
+            deve = {}
+            print("nao consegui conferir divida antes da presenca: %s" % e)
+        acima = [(n, deve[n]) for n in bons if n in deve]
+        if acima:
+            await asyncio.to_thread(_liberar, [n for n, _ in acima])
+            await update.message.reply_text(
+                u"\U0001F4B3 <b>%s</b> est%s acima do limite de R$ %.0f em aberto \u2014 pelo "
+                u"site n\u00e3o conseguiria confirmar.\n\nVou incluir porque o pedido foi seu, "
+                u"e liberei da trava autom\u00e1tica por %d dias. Se n\u00e3o era isso, mande "
+                u"<i>presenca tira NOME</i>."
+                % (", ".join(u"%s (R$ %.2f)" % (n, v) for n, v in acima),
+                   u"\u00e1" if len(acima) == 1 else u"\u00e3o",
+                   _limite_trava(), LIBERADO_DIAS),
+                parse_mode="HTML")
+    else:
+        await asyncio.to_thread(_revogar, bons)
 
     await update.message.reply_text(
         "%s %s..." % ("✅ Incluindo" if resposta == "Vou" else "❌ Tirando", ", ".join(bons)))
