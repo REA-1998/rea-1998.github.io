@@ -153,6 +153,10 @@ def montar(confirmados, T, n_times=None, egnaldo=None, gk_escolha=None):
     cad = _cadastro(T)
     fiel = _fiel_pontos(T)
     avisos, nao_reconhecidos, jogadores = [], [], []
+    # avisos_grupo: o subconjunto que interessa a quem le os times publicados.
+    # Onde cada goleiro foi parar e por que e decisao de montagem - serve ao
+    # Mateus na conferencia, nao ao grupo depois (Mateus, 06/12/2026).
+    avisos_grupo = []
     vistos = set()
     for nome in confirmados:
         k_ = _chave(nome)
@@ -270,33 +274,53 @@ def montar(confirmados, T, n_times=None, egnaldo=None, gk_escolha=None):
         t["atletas"].append(gk)
         t["goleiro"] = gk["nome"]
     for i in range(len(gks), k):
-        avisos.append(f"Time {times[ordem_fraco[i]]['cor'].title()} sem goleiro — linha reveza no gol.")
+        _av = (f"Time {times[ordem_fraco[i]]['cor'].title()} sem goleiro — linha reveza no gol.")
+        avisos.append(_av)
+        avisos_grupo.append(_av)   # o grupo precisa saber que alguem da linha vai pro gol
 
     for t in times:
         _titulares(t)
         _ordenar_exibicao(t)
 
     return {"n_confirmados": n, "n_times": k, "times": times,
-            "nao_reconhecidos": nao_reconhecidos, "avisos": avisos, "objetivo": melhor}
+            "nao_reconhecidos": nao_reconhecidos, "avisos": avisos,
+            "avisos_grupo": avisos_grupo, "objetivo": melhor}
 
 
 # ---------------- formatação ----------------
 def formatar_telegram(res, sabado=""):
-    """SÓ PRO MATEUS: mostra o NÍVEL de cada jogador e a soma da linha titular."""
+    """SO PRO MATEUS: nivel de cada jogador, ordenado por NIVEL de cima para baixo.
+
+    Nao usa o Atleta Fiel para ordenar nem marca reserva aqui, de proposito: nesta tela
+    o que esta em jogo e o EQUILIBRIO dos times, e os dois criterios na mesma lista
+    deixavam a conferencia confusa. Quem comeca jogando e quem fica reserva e decidido
+    so na publicacao, em formatar_publico, pelos pontos de fiel (Mateus, 06/12/2026).
+
+    Ordena uma COPIA da lista de linha: t["atletas"] guarda a ordem que a publicacao e a
+    aba Times usam, e reordenar ali mudaria o que sai publicado depois.
+    """
     L = [f"👥 Times — sábado {sabado}".strip() if sabado else "👥 Times",
-         f"{res['n_confirmados']} confirmados → {res['n_times']} times",
-         "🔒 versão com níveis — NÃO encaminhar (após publicar te mando a versão limpa)"]
+         f"{res['n_confirmados']} confirmados -> {res['n_times']} times",
+         "🔒 versão com níveis, ordenada por nível — NÃO encaminhar "
+         "(depois de publicar te mando a limpa, já com os reservas pelo Atleta Fiel)"]
     for t in res["times"]:
         L.append("")
         L.append(f"{EMOJI.get(t['cor'],'')} {t['cor']} — Σ titulares: {t['soma_linha_titular']}"
                  f" · Σ reservas: {t['soma_reservas']}")
-        for a in t["atletas"]:
-            tag = "🧤" if a["em_gol"] else POS_ABREV.get(a["pos"], a["pos"][:3])
+        gks = [a for a in t["atletas"] if a["em_gol"]]
+        linha = sorted([a for a in t["atletas"] if not a["em_gol"]],
+                       key=lambda a: (-a["nivel"], a["nome"]))
+        for a in gks:
             star = " ⭐" if a["fiel"] else ""
-            marca = "  ⏳ Reserva (Atleta Fiel)" if not a["titular"] else ""
-            L.append(f"  {a['nivel']} · {tag} {a['nome'].title()} (fiel {a['fiel_pts']}{star}){marca}")
+            L.append(f"  {a['nivel']} · 🧤 {a['nome'].title()} (fiel {a['fiel_pts']}{star})")
+        for idx, a in enumerate(linha):
+            if idx == TITULARES_LINHA:
+                L.append("  ·········· abaixo não entra na Σ titulares ··········")
+            tag = POS_ABREV.get(a["pos"], a["pos"][:3])
+            star = " ⭐" if a["fiel"] else ""
+            L.append(f"  {a['nivel']} · {tag} {a['nome'].title()} (fiel {a['fiel_pts']}{star})")
     if res["nao_reconhecidos"]:
-        L.append("\n⚠️ Não reconheci no cadastro: " + ", ".join(res["nao_reconhecidos"]))
+        L.append("\n ⚠️ Não reconheci no cadastro: " + ", ".join(res["nao_reconhecidos"]))
     for av in res["avisos"]:
         L.append(f"ℹ️ {av}")
     return "\n".join(L)
@@ -316,7 +340,7 @@ def formatar_publico(res, sabado=""):
             L.append(f"  {a['fiel_pts']:>2}{star} {tag} {a['nome'].title()}{marca}")
     if res["nao_reconhecidos"]:
         L.append("\n⚠️ Não reconheci no cadastro: " + ", ".join(res["nao_reconhecidos"]))
-    for av in res["avisos"]:
+    for av in res.get("avisos_grupo", []):
         L.append(f"ℹ️ {av}")
     L.append("\n(número na frente = pontos de Atleta Fiel nos últimos 8 sábados; ⭐ = Atleta Fiel."
              "\nQuem tem menos pontos começa como reserva — critério do Atleta Fiel.)")
@@ -372,7 +396,8 @@ def montar_manual(por_cor, T):
         _ordenar_exibicao(t)
     n = sum(len(t["atletas"]) for t in times)
     return {"n_confirmados": n, "n_times": len(times), "times": times,
-            "nao_reconhecidos": nao, "avisos": [], "objetivo": _objetivo(times) if times else 0}
+            "nao_reconhecidos": nao, "avisos": [], "avisos_grupo": [],
+            "objetivo": _objetivo(times) if times else 0}
 
 
 if __name__ == "__main__":

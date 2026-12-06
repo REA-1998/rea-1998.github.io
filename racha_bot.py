@@ -100,7 +100,7 @@ Responda SÓ com JSON neste formato:
 pendentes = {}  # chat_id -> dict extraído (súmula)
 pendentes_times = {}  # chat_id -> {"res": resultado, "sabado": "DD/MM/AAAA"}
 pendentes_desfazer = {}  # chat_id -> (linha, registro do BarConsumo)
-pendentes_nivel = {}  # chat_id -> {atleta, de, para}
+pendentes_campo = {}  # chat_id -> {atleta, campo, rotulo, de, para}
 
 
 def sheet():
@@ -811,48 +811,54 @@ async def cmd_times(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # ---------------- nivel do plantel ----------------
-ABA_NIVEL_HIST = "NivelHistorico"
-CAB_NIVEL_HIST = ["quando", "atleta", "de", "para", "quem", "origem"]
+ABA_CAD_HIST = "CadastroHistorico"
+CAB_CAD_HIST = ["quando", "atleta", "campo", "de", "para", "quem", "origem"]
 NIVEL_MIN, NIVEL_MAX = 0, 100
 NIVEL_SALTO = 20        # troca maior que isso ganha aviso antes de confirmar
+# posicao: aceita o nome inteiro ou a abreviacao que o bot usa na exibicao
+POSICOES = {"GOLEIRO": "GOLEIRO", "GOL": "GOLEIRO", "GOLEIRA": "GOLEIRO",
+            "ZAGUEIRO": "ZAGUEIRO", "ZAG": "ZAGUEIRO", "ZAGA": "ZAGUEIRO",
+            "VOLANTE": "VOLANTE", "VOL": "VOLANTE",
+            "MEIA": "MEIA", "MEI": "MEIA", "MEIO": "MEIA", "MEIOCAMPO": "MEIA",
+            "ATACANTE": "ATACANTE", "ATA": "ATACANTE", "ATAQUE": "ATACANTE"}
 
 
-def _registrar_nivel(sh, nome, antigo, novo, quem):
-    """Linha no NivelHistorico. Sem ela o nivel nao tem data de revisao: a nota fica no
-    cadastro sem ninguem saber de quando e nem quem deu."""
+def _registrar_cadastro(sh, nome, campo, antigo, novo, quem):
+    """Uma linha por troca no CadastroHistorico. Vale para qualquer campo do cadastro,
+    nao so o nivel: sem isso a nota fica na planilha sem ninguem saber de quando e nem
+    quem deu (Mateus, 06/12/2026)."""
     try:
-        ws = sh.worksheet(ABA_NIVEL_HIST)
+        ws = sh.worksheet(ABA_CAD_HIST)
     except gspread.WorksheetNotFound:
-        ws = sh.add_worksheet(title=ABA_NIVEL_HIST, rows=500, cols=len(CAB_NIVEL_HIST))
-        ws.append_row(CAB_NIVEL_HIST, value_input_option="USER_ENTERED")
-    ws.append_row([_sp_agora().strftime("%Y-%m-%d %H:%M"), str(nome).upper(),
+        ws = sh.add_worksheet(title=ABA_CAD_HIST, rows=500, cols=len(CAB_CAD_HIST))
+        ws.append_row(CAB_CAD_HIST, value_input_option="USER_ENTERED")
+    ws.append_row([_sp_agora().strftime("%Y-%m-%d %H:%M"), str(nome).upper(), str(campo),
                    str(antigo), str(novo), str(quem), "telegram"],
                   value_input_option="USER_ENTERED")
 
 
-def _gravar_nivel(nome, novo, quem):
-    """Escreve o nivel na aba Atletas e registra a troca. Devolve o valor antigo.
+def _gravar_campo(nome, campo, valor, quem):
+    """Escreve um campo do atleta na aba Atletas e registra a troca. Devolve o antigo.
 
-    Procura a linha pela coluna nome com _chave (sem acento, sem caixa), nao por indice:
-    a ordem da aba muda quando alguem entra ou sai do racha."""
+    Procura a linha pela coluna nome com _chave (sem acento, sem caixa), nunca por
+    indice: a ordem da aba muda quando alguem entra ou sai do racha."""
     sh = sheet()
     ws = sh.worksheet("Atletas")
     cab = [str(c).strip().lower() for c in ws.row_values(1)]
-    if "nome" not in cab or "nivel" not in cab:
-        raise RuntimeError("a aba Atletas nao tem as colunas nome e nivel")
-    c_nome, c_niv = cab.index("nome") + 1, cab.index("nivel") + 1
-    alvo = None
+    if "nome" not in cab or campo not in cab:
+        raise RuntimeError("a aba Atletas nao tem as colunas nome e %s" % campo)
+    c_nome, c_alvo = cab.index("nome") + 1, cab.index(campo) + 1
+    linha = None
     for i, n in enumerate(ws.col_values(c_nome)[1:], start=2):
         if _chave(n) == _chave(nome):
-            alvo = i
+            linha = i
             break
-    if alvo is None:
+    if linha is None:
         raise RuntimeError("nao achei %s na aba Atletas" % nome)
-    antigo = str(ws.cell(alvo, c_niv).value or "").strip()
-    ws.update_cell(alvo, c_niv, int(novo))
-    _registrar_nivel(sh, nome, antigo or "vazio", novo, quem)
+    antigo = str(ws.cell(linha, c_alvo).value or "").strip()
+    ws.update_cell(linha, c_alvo, valor)
+    _registrar_cadastro(sh, nome, campo, antigo or "vazio", valor, quem)
     return antigo
-
 
 
 def _nivel_plantel():
@@ -996,16 +1002,17 @@ async def cmd_nivel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 u"%s j\u00e1 est\u00e1 com n\u00edvel %d. Nada a mudar."
                 % (alvo["nome"].title(), valor))
             return
-        pendentes_nivel[update.effective_chat.id] = {
-            "atleta": alvo["nome"], "de": alvo["nivel"], "para": valor}
+        pendentes_campo[update.effective_chat.id] = {
+            "atleta": alvo["nome"], "campo": "nivel", "rotulo": u"nível",
+            "de": alvo["nivel"], "para": valor}
         salto = abs(valor - alvo["nivel"])
         aviso = ""
         if salto >= NIVEL_SALTO:
             aviso = (u"\n\u26A0\uFE0F Salto de %d pontos \u2014 confere se n\u00e3o faltou "
                      u"ou sobrou um d\u00edgito." % salto)
         kb = InlineKeyboardMarkup([[
-            InlineKeyboardButton(u"\u2705 Confirmar", callback_data="niv_ok"),
-            InlineKeyboardButton(u"\u274C Cancelar", callback_data="niv_no")]])
+            InlineKeyboardButton(u"\u2705 Confirmar", callback_data="cad_ok"),
+            InlineKeyboardButton(u"\u274C Cancelar", callback_data="cad_no")]])
         await update.message.reply_text(
             u"\U0001F4CA <b>%s</b> \u00b7 %s\nn\u00edvel <b>%d</b> \u2192 <b>%d</b>%s\n\n"
             u"<i>Muda o equil\u00edbrio dos pr\u00f3ximos times e fica registrado com data e "
@@ -1034,6 +1041,73 @@ async def cmd_nivel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                                         disable_web_page_preview=True)
 
 
+async def cmd_posicao(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """'posicao NOME ZAGUEIRO' altera a posicao; 'posicao' sozinho lista o plantel
+    agrupado por posicao (o mesmo que 'nivel pos')."""
+    if not so_eu(update):
+        await negar_acesso(update)
+        return
+    txt = (update.message.text or "").strip()
+    resto = _re.sub(r"^/?posi[c\u00e7][a\u00e3]o\b", "", txt, flags=_re.I).strip(" :,-")
+    await update.message.reply_text(u"\U0001F4CA Buscando o cadastro...")
+    try:
+        plantel, nao_jogam = await asyncio.to_thread(_nivel_plantel)
+    except Exception as e:
+        await update.message.reply_text(u"\u274C N\u00e3o consegui ler o cadastro: %s" % e)
+        return
+    if not resto:
+        for parte in _partes_telegram(_fmt_nivel(plantel, nao_jogam, modo="pos")):
+            await update.message.reply_text(parte, parse_mode="HTML",
+                                            disable_web_page_preview=True)
+        return
+    # a posicao e sempre a ULTIMA palavra: o nome pode ter mais de uma ("ze da padaria")
+    partes = resto.split()
+    if len(partes) < 2:
+        await update.message.reply_text(
+            u"Faltou a posi\u00e7\u00e3o. Use <i>posicao NOME ZAGUEIRO</i>. Valem: "
+            u"GOLEIRO, ZAGUEIRO, VOLANTE, MEIA, ATACANTE (ou gol, zag, vol, mei, ata).",
+            parse_mode="HTML")
+        return
+    bruto, pos_raw = " ".join(partes[:-1]), partes[-1]
+    pos = POSICOES.get(_chave(pos_raw))
+    if not pos:
+        await update.message.reply_text(
+            u"N\u00e3o conhe\u00e7o a posi\u00e7\u00e3o <b>%s</b>, ent\u00e3o n\u00e3o alterei nada. "
+            u"Valem: GOLEIRO, ZAGUEIRO, VOLANTE, MEIA, ATACANTE (ou gol, zag, vol, mei, ata)."
+            % pos_raw, parse_mode="HTML")
+        return
+    alias = await asyncio.to_thread(carregar_alias)
+    nome, ok = _resolver(bruto, alias)
+    alvo = next((a for a in plantel if a["nome"] == nome), None) if ok else None
+    if not alvo:
+        await update.message.reply_text(
+            u"N\u00e3o achei <b>%s</b> no cadastro de quem joga, ent\u00e3o n\u00e3o alterei nada. "
+            u"Eu aceito apelido." % bruto, parse_mode="HTML")
+        return
+    if alvo["pos"] == pos:
+        await update.message.reply_text(
+            u"%s j\u00e1 est\u00e1 como %s. Nada a mudar." % (alvo["nome"].title(), pos.title()))
+        return
+    aviso = ""
+    if pos == "GOLEIRO" and not alvo["goleiro"]:
+        aviso = (u"\n\u26A0\uFE0F A coluna <b>goleiro</b> dele continua fora do 'sim', ent\u00e3o o "
+                 u"montador vai seguir escalando ele na linha. Posso ajustar isso se voc\u00ea pedir.")
+    elif pos != "GOLEIRO" and alvo["goleiro"]:
+        aviso = (u"\n\u26A0\uFE0F Ele est\u00e1 marcado como goleiro na coluna <b>goleiro</b>, e isso "
+                 u"n\u00e3o muda aqui \u2014 o montador continua podendo escalar ele no gol.")
+    pendentes_campo[update.effective_chat.id] = {
+        "atleta": alvo["nome"], "campo": "posicao", "rotulo": u"posi\u00e7\u00e3o",
+        "de": alvo["pos"], "para": pos}
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton(u"\u2705 Confirmar", callback_data="cad_ok"),
+        InlineKeyboardButton(u"\u274C Cancelar", callback_data="cad_no")]])
+    await update.message.reply_text(
+        u"\U0001F4CA <b>%s</b> \u00b7 n\u00edvel %d\nposi\u00e7\u00e3o <b>%s</b> \u2192 <b>%s</b>%s\n\n"
+        u"<i>Muda a forma\u00e7\u00e3o dos pr\u00f3ximos times e fica registrado com data e quem pediu.</i>"
+        % (alvo["nome"].title(), alvo["nivel"], alvo["pos"].title(), pos.title(), aviso),
+        parse_mode="HTML", reply_markup=kb)
+
+
 def _texto_comandos():
     """Fonte UNICA da ajuda: /start, /help e 'comandos' mostram esta mesma lista, para
     nao existir uma lista certa e outra desatualizada."""
@@ -1047,6 +1121,10 @@ lanço no painel.
   • <code>nivel pos</code> — agrupado por posição
   • <code>nivel NOME</code> — um atleta só
   • <code>nivel NOME 70</code> — <b>altera</b> o nível (pede confirmação e registra quem mudou)
+
+🎯 <b>Posição</b>
+  • <code>posicao</code> — o plantel agrupado por posição
+  • <code>posicao NOME ZAGUEIRO</code> — <b>altera</b> a posição (gol, zag, vol, mei, ata também valem)
 
 🍺 <b>Boteco</b>
   • <code>boteco</code> — consumo da semana, quem deve, resenha e estoque
@@ -1121,6 +1199,8 @@ async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await cmd_presenca(update, ctx)
     if _re.match(r"^/?(comandos|ajuda)\b", txt.lower()):
         return await cmd_comandos(update, ctx)
+    if _re.match(r"^/?posi[c\u00e7][a\u00e3]o\b", txt.lower()):
+        return await cmd_posicao(update, ctx)
     if _re.match(r"^/?n[ií]ve(l|is)\b", txt.lower()):
         return await cmd_nivel(update, ctx)
     d = pendentes.get(cid)
@@ -1177,24 +1257,26 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             await q.message.reply_text(f"❌ Erro ao desfazer: {e}")
         return
-    if q.data in ("niv_ok", "niv_no"):
-        pend = pendentes_nivel.pop(cid, None)
-        if q.data == "niv_no" or not pend:
-            await q.edit_message_text(u"\u274C Cancelado \u2014 o n\u00edvel n\u00e3o mudou.")
+    if q.data in ("cad_ok", "cad_no"):
+        pend = pendentes_campo.pop(cid, None)
+        if q.data == "cad_no" or not pend:
+            await q.edit_message_text(u"\u274C Cancelado \u2014 o cadastro n\u00e3o mudou.")
             return
-        await q.edit_message_text(u"\u23F3 Gravando o n\u00edvel...")
+        await q.edit_message_text(u"\u23F3 Gravando...")
         _u = q.from_user
         quem = _u.username or _u.full_name or str(_u.id)
         try:
-            antigo = await asyncio.to_thread(_gravar_nivel, pend["atleta"], pend["para"], quem)
+            antigo = await asyncio.to_thread(_gravar_campo, pend["atleta"], pend["campo"],
+                                             pend["para"], quem)
         except Exception as e:
             await q.message.reply_text(u"\u274C Erro ao gravar: %s" % e)
             return
         await q.message.reply_text(
-            u"\u2705 <b>%s</b>: n\u00edvel %s \u2192 <b>%d</b>, gravado na aba Atletas e "
-            u"registrado em NivelHistorico.\n\n<i>Vale do pr\u00f3ximo <code>times</code> em "
-            u"diante \u2014 time j\u00e1 montado n\u00e3o se remonta sozinho.</i>"
-            % (pend["atleta"].title(), antigo or "vazio", pend["para"]), parse_mode="HTML")
+            u"\u2705 <b>%s</b>: %s %s \u2192 <b>%s</b>, gravado na aba Atletas e registrado em "
+            u"CadastroHistorico.\n\n<i>Vale do pr\u00f3ximo <code>times</code> em diante \u2014 "
+            u"time j\u00e1 montado n\u00e3o se remonta sozinho.</i>"
+            % (pend["atleta"].title(), pend["rotulo"], antigo or "vazio", pend["para"]),
+            parse_mode="HTML")
         return
     if q.data in ("times_ok", "times_no"):
         pt = pendentes_times.pop(cid, None)
@@ -1247,6 +1329,7 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 COMANDOS_MENU = [
     ("comandos", u"lista de tudo que eu fa\u00e7o"),
     ("nivel", u"n\u00edvel dos atletas (nivel NOME 70 altera)"),
+    ("posicao", u"posi\u00e7\u00e3o dos atletas (posicao NOME ZAGUEIRO altera)"),
     ("boteco", u"consumo da semana, quem deve e estoque"),
     ("times", u"monta os times dos confirmados"),
     ("presenca", u"lista do s\u00e1bado (add/tira NOME)"),
@@ -1276,6 +1359,7 @@ def main():
     app.add_handler(CommandHandler("presenca_add", cmd_presenca))
     app.add_handler(CommandHandler("nivel", cmd_nivel))
     app.add_handler(CommandHandler("niveis", cmd_nivel))
+    app.add_handler(CommandHandler("posicao", cmd_posicao))
     app.add_handler(CommandHandler("comandos", cmd_comandos))
     app.add_handler(CommandHandler("ajuda", cmd_comandos))
     app.add_handler(MessageHandler(filters.PHOTO, on_photo))
