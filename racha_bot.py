@@ -33,7 +33,8 @@ import requests
 import montar_times as M
 import resumo_boteco as RB   # mesmo relatorio da terca, para nao existirem duas contas
 from google.oauth2.service_account import Credentials
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import (Update, InlineKeyboardButton, InlineKeyboardMarkup,
+                      BotCommand)
 from telegram.ext import (Application, CommandHandler, MessageHandler,
                           CallbackQueryHandler, filters, ContextTypes)
 
@@ -99,6 +100,7 @@ Responda SÓ com JSON neste formato:
 pendentes = {}  # chat_id -> dict extraído (súmula)
 pendentes_times = {}  # chat_id -> {"res": resultado, "sabado": "DD/MM/AAAA"}
 pendentes_desfazer = {}  # chat_id -> (linha, registro do BarConsumo)
+pendentes_nivel = {}  # chat_id -> {atleta, de, para}
 
 
 def sheet():
@@ -809,6 +811,50 @@ async def cmd_times(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # ---------------- nivel do plantel ----------------
+ABA_NIVEL_HIST = "NivelHistorico"
+CAB_NIVEL_HIST = ["quando", "atleta", "de", "para", "quem", "origem"]
+NIVEL_MIN, NIVEL_MAX = 0, 100
+NIVEL_SALTO = 20        # troca maior que isso ganha aviso antes de confirmar
+
+
+def _registrar_nivel(sh, nome, antigo, novo, quem):
+    """Linha no NivelHistorico. Sem ela o nivel nao tem data de revisao: a nota fica no
+    cadastro sem ninguem saber de quando e nem quem deu."""
+    try:
+        ws = sh.worksheet(ABA_NIVEL_HIST)
+    except gspread.WorksheetNotFound:
+        ws = sh.add_worksheet(title=ABA_NIVEL_HIST, rows=500, cols=len(CAB_NIVEL_HIST))
+        ws.append_row(CAB_NIVEL_HIST, value_input_option="USER_ENTERED")
+    ws.append_row([_sp_agora().strftime("%Y-%m-%d %H:%M"), str(nome).upper(),
+                   str(antigo), str(novo), str(quem), "telegram"],
+                  value_input_option="USER_ENTERED")
+
+
+def _gravar_nivel(nome, novo, quem):
+    """Escreve o nivel na aba Atletas e registra a troca. Devolve o valor antigo.
+
+    Procura a linha pela coluna nome com _chave (sem acento, sem caixa), nao por indice:
+    a ordem da aba muda quando alguem entra ou sai do racha."""
+    sh = sheet()
+    ws = sh.worksheet("Atletas")
+    cab = [str(c).strip().lower() for c in ws.row_values(1)]
+    if "nome" not in cab or "nivel" not in cab:
+        raise RuntimeError("a aba Atletas nao tem as colunas nome e nivel")
+    c_nome, c_niv = cab.index("nome") + 1, cab.index("nivel") + 1
+    alvo = None
+    for i, n in enumerate(ws.col_values(c_nome)[1:], start=2):
+        if _chave(n) == _chave(nome):
+            alvo = i
+            break
+    if alvo is None:
+        raise RuntimeError("nao achei %s na aba Atletas" % nome)
+    antigo = str(ws.cell(alvo, c_niv).value or "").strip()
+    ws.update_cell(alvo, c_niv, int(novo))
+    _registrar_nivel(sh, nome, antigo or "vazio", novo, quem)
+    return antigo
+
+
+
 def _nivel_plantel():
     """Plantel com nivel, posicao e pontos de fiel, do jeito que o montador de times le.
 
@@ -926,6 +972,47 @@ async def cmd_nivel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not plantel:
         await update.message.reply_text(u"Cadastro vazio - nenhum atleta ativo que joga.")
         return
+    # 'nivel NOME 70' -> altera. O numero no fim e o que separa alterar de consultar;
+    # 'nivel pos' e 'nivel NOME' nao terminam em numero, entao nao caem aqui.
+    m_set = _re.match(r"^(.+?)\s+(-?\d{1,4})$", resto) if resto else None
+    if m_set:
+        bruto, valor = m_set.group(1).strip(), int(m_set.group(2))
+        alias = await asyncio.to_thread(carregar_alias)
+        nome, ok = _resolver(bruto, alias)
+        alvo = next((a for a in plantel if a["nome"] == nome), None) if ok else None
+        if not alvo:
+            await update.message.reply_text(
+                u"N\u00e3o achei <b>%s</b> no cadastro de quem joga, ent\u00e3o n\u00e3o alterei "
+                u"nada. Eu aceito apelido." % bruto, parse_mode="HTML")
+            return
+        if not (NIVEL_MIN <= valor <= NIVEL_MAX):
+            await update.message.reply_text(
+                u"O n\u00edvel vai de %d a %d e voc\u00ea mandou %d \u2014 n\u00e3o gravei. "
+                u"A escala \u00e9 0 a 100 (o 7 antigo virou 70)."
+                % (NIVEL_MIN, NIVEL_MAX, valor))
+            return
+        if valor == alvo["nivel"]:
+            await update.message.reply_text(
+                u"%s j\u00e1 est\u00e1 com n\u00edvel %d. Nada a mudar."
+                % (alvo["nome"].title(), valor))
+            return
+        pendentes_nivel[update.effective_chat.id] = {
+            "atleta": alvo["nome"], "de": alvo["nivel"], "para": valor}
+        salto = abs(valor - alvo["nivel"])
+        aviso = ""
+        if salto >= NIVEL_SALTO:
+            aviso = (u"\n\u26A0\uFE0F Salto de %d pontos \u2014 confere se n\u00e3o faltou "
+                     u"ou sobrou um d\u00edgito." % salto)
+        kb = InlineKeyboardMarkup([[
+            InlineKeyboardButton(u"\u2705 Confirmar", callback_data="niv_ok"),
+            InlineKeyboardButton(u"\u274C Cancelar", callback_data="niv_no")]])
+        await update.message.reply_text(
+            u"\U0001F4CA <b>%s</b> \u00b7 %s\nn\u00edvel <b>%d</b> \u2192 <b>%d</b>%s\n\n"
+            u"<i>Muda o equil\u00edbrio dos pr\u00f3ximos times e fica registrado com data e "
+            u"quem pediu.</i>"
+            % (alvo["nome"].title(), alvo["pos"].title(), alvo["nivel"], valor, aviso),
+            parse_mode="HTML", reply_markup=kb)
+        return
     if resto and _re.match(r"^(pos|posi[c\u00e7][a\u00e3]o|posicoes|posi\u00e7\u00f5es)$",
                            resto.lower()):
         corpo = _fmt_nivel(plantel, nao_jogam, modo="pos")
@@ -947,24 +1034,55 @@ async def cmd_nivel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                                         disable_web_page_preview=True)
 
 
-async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+def _texto_comandos():
+    """Fonte UNICA da ajuda: /start, /help e 'comandos' mostram esta mesma lista, para
+    nao existir uma lista certa e outra desatualizada."""
+    return u"""⚽ <b>Bot do Racha REA</b>
+
+Manda a <b>foto da súmula</b> que eu leio, te mando o resumo pra conferir e, no seu OK,
+lanço no painel.
+
+📊 <b>Nível</b>
+  • <code>nivel</code> — nível de cada atleta, goleiros e linha, com média
+  • <code>nivel pos</code> — agrupado por posição
+  • <code>nivel NOME</code> — um atleta só
+  • <code>nivel NOME 70</code> — <b>altera</b> o nível (pede confirmação e registra quem mudou)
+
+🍺 <b>Boteco</b>
+  • <code>boteco</code> — consumo da semana, quem deve, resenha e estoque
+  • <code>boteco mes</code> — o mês inteiro
+  • <code>desfazer NOME</code> — apaga o último lançamento do boteco dele
+
+👥 <b>Times</b>
+  • <code>2times</code> / <code>3times</code> / <code>4times</code> — monta os times dos confirmados
+  • <code>2times egnaldo linha lucas gol</code> — onde os goleiros de linha jogam
+  • <code>3times: Nome, Nome, ...</code> — lista manual
+
+✅ <b>Presença</b>
+  • <code>presenca</code> — lista do sábado
+  • <code>presenca add NOME</code> / <code>presenca tira NOME</code> — inclui / tira
+    (funciona mesmo com o site travado das 13h à meia-noite)
+
+❓ <b>Ajuda</b>
+  • <code>comandos</code> — esta lista
+
+<i>Funciona com ou sem barra. Depois do resumo da súmula ou dos times, escreve a
+correção em português: "Walter 1 gol", "troca o Wesley com o Zé".</i>
+🌐 https://racharea.com.br"""
+
+
+async def cmd_comandos(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """'comandos' - a lista de tudo que o bot faz."""
     if not so_eu(update):
         await negar_acesso(update)
         return
-    await update.message.reply_text(
-        "⚽ Bot do Racha REA pronto!\nManda a foto da súmula que eu leio, "
-        "te mando o resumo pra conferir e, no seu OK, lanço no painel.\n\n"
-        "Comandos:\n"
-        "  • <b>boteco</b> — consumo da semana, quem deve, resenha e "
-        "estoque (<i>boteco mes</i> traz o mês inteiro)\n"
-        "  • <b>2times</b> / <b>3times</b> — montar os times dos confirmados "
-        "(<i>2times egnaldo linha lucas gol</i> para escolher onde eles jogam)\n"
-        "  • <b>desfazer NOME</b> — apagar o último lançamento do boteco\n"
-        "  • <b>nivel</b> — o nível de cada atleta (<i>nivel pos</i> agrupa por posição, <i>nivel NOME</i> traz um só)\n"
-        "  • <b>presença</b> — ver a lista do sábado; "
-        "<i>presença add NOME</i> inclui e <i>presença tira NOME</i> tira "
-        "(funciona mesmo com o site travado das 13h à meia-noite)",
-        parse_mode="HTML")
+    for parte in _partes_telegram(_texto_comandos()):
+        await update.message.reply_text(parte, parse_mode="HTML",
+                                        disable_web_page_preview=True)
+
+
+async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    return await cmd_comandos(update, ctx)
 
 
 async def on_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -1001,6 +1119,8 @@ async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await cmd_boteco(update, ctx)
     if _re.match(r"^/?presen[çc]a\b", txt.lower()):
         return await cmd_presenca(update, ctx)
+    if _re.match(r"^/?(comandos|ajuda)\b", txt.lower()):
+        return await cmd_comandos(update, ctx)
     if _re.match(r"^/?n[ií]ve(l|is)\b", txt.lower()):
         return await cmd_nivel(update, ctx)
     d = pendentes.get(cid)
@@ -1057,6 +1177,25 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             await q.message.reply_text(f"❌ Erro ao desfazer: {e}")
         return
+    if q.data in ("niv_ok", "niv_no"):
+        pend = pendentes_nivel.pop(cid, None)
+        if q.data == "niv_no" or not pend:
+            await q.edit_message_text(u"\u274C Cancelado \u2014 o n\u00edvel n\u00e3o mudou.")
+            return
+        await q.edit_message_text(u"\u23F3 Gravando o n\u00edvel...")
+        _u = q.from_user
+        quem = _u.username or _u.full_name or str(_u.id)
+        try:
+            antigo = await asyncio.to_thread(_gravar_nivel, pend["atleta"], pend["para"], quem)
+        except Exception as e:
+            await q.message.reply_text(u"\u274C Erro ao gravar: %s" % e)
+            return
+        await q.message.reply_text(
+            u"\u2705 <b>%s</b>: n\u00edvel %s \u2192 <b>%d</b>, gravado na aba Atletas e "
+            u"registrado em NivelHistorico.\n\n<i>Vale do pr\u00f3ximo <code>times</code> em "
+            u"diante \u2014 time j\u00e1 montado n\u00e3o se remonta sozinho.</i>"
+            % (pend["atleta"].title(), antigo or "vazio", pend["para"]), parse_mode="HTML")
+        return
     if q.data in ("times_ok", "times_no"):
         pt = pendentes_times.pop(cid, None)
         if q.data == "times_no" or not pt:
@@ -1103,8 +1242,30 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             "Sem pânico: o site atualiza sozinho em até 15 min. NÃO reenvie a súmula.")
 
 
+# Menu do '/' no Telegram: o app mostra esta lista enquanto o Mateus digita. E so o
+# atalho - a lista completa, com as variacoes de cada comando, esta em _texto_comandos().
+COMANDOS_MENU = [
+    ("comandos", u"lista de tudo que eu fa\u00e7o"),
+    ("nivel", u"n\u00edvel dos atletas (nivel NOME 70 altera)"),
+    ("boteco", u"consumo da semana, quem deve e estoque"),
+    ("times", u"monta os times dos confirmados"),
+    ("presenca", u"lista do s\u00e1bado (add/tira NOME)"),
+    ("desfazer", u"apaga o \u00faltimo lan\u00e7amento do boteco"),
+]
+
+
+async def _registrar_menu(app):
+    """Publica COMANDOS_MENU no Telegram. Falhar aqui nao pode derrubar o bot: sem o
+    menu ele continua respondendo tudo, so perde o autocomplete."""
+    try:
+        await app.bot.set_my_commands([BotCommand(c, d) for c, d in COMANDOS_MENU])
+        print("menu de comandos registrado (%d)" % len(COMANDOS_MENU))
+    except Exception as e:
+        print("nao consegui registrar o menu de comandos: %s" % e)
+
+
 def main():
-    app = Application.builder().token(TOKEN).build()
+    app = Application.builder().token(TOKEN).post_init(_registrar_menu).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", start))
     app.add_handler(CommandHandler("times", cmd_times))
@@ -1115,6 +1276,8 @@ def main():
     app.add_handler(CommandHandler("presenca_add", cmd_presenca))
     app.add_handler(CommandHandler("nivel", cmd_nivel))
     app.add_handler(CommandHandler("niveis", cmd_nivel))
+    app.add_handler(CommandHandler("comandos", cmd_comandos))
+    app.add_handler(CommandHandler("ajuda", cmd_comandos))
     app.add_handler(MessageHandler(filters.PHOTO, on_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     app.add_handler(CallbackQueryHandler(on_button))
