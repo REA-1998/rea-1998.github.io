@@ -808,6 +808,145 @@ async def cmd_times(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "ou \"3times\" pra remontar). Depois toque em Publicar — aí te mando a versão limpa pro grupo.")
 
 
+# ---------------- nivel do plantel ----------------
+def _nivel_plantel():
+    """Plantel com nivel, posicao e pontos de fiel, do jeito que o montador de times le.
+
+    Usa M._cadastro/M._fiel_pontos de proposito: o que o bot MOSTRA e o que o montador
+    USA saem da mesma funcao, entao nao podem divergir se a regra de nivel mudar.
+    Devolve (plantel, nao_jogam) - nao_jogam sao os ativos com joga="nao", que o montador
+    ignora e por isso ficam fora da lista principal."""
+    import gerar_painel_sheets as S
+    T = S.carregar()
+    cad = M._cadastro(T)
+    fiel = M._fiel_pontos(T)
+    plantel = []
+    for c in cad.values():
+        pts, f = fiel.get(c["nome"], (0, False))
+        a = dict(c)
+        a["fiel_pts"], a["fiel"] = pts, f
+        plantel.append(a)
+    nao_jogam = sorted(str(r.get("nome", "")).strip().upper()
+                       for r in T.get("Atletas", [])
+                       if str(r.get("ativo", "")).strip().lower() == "sim"
+                       and str(r.get("joga", "")).strip().lower() in ("nao", u"n\u00e3o"))
+    return plantel, nao_jogam
+
+
+def _nivel_na_linha(a):
+    """Quanto o goleiro vale NA LINHA, pela mesma regra do _para_linha do montador.
+    None quando nao e goleiro."""
+    if not a["goleiro"]:
+        return None
+    k = M._chave(a["nome"])
+    if k in M.NIVEL_NA_LINHA:
+        return M.NIVEL_NA_LINHA[k]
+    if k in M.MESMO_NIVEL_NA_LINHA:
+        return a["nivel"]
+    return M.NIVEL_GK_NA_LINHA
+
+
+def _linha_nivel(a, com_pos=True):
+    est = u" \u2605" if a["fiel"] else ""
+    pos = ""
+    if com_pos:
+        pos = " <i>%s</i>" % M.POS_ABREV.get(a["pos"], a["pos"][:3])
+    return u"<code>%3d</code>%s %s \u00b7 fiel %d%s" % (
+        a["nivel"], pos, a["nome"].title(), a["fiel_pts"], est)
+
+
+def _fmt_nivel(plantel, nao_jogam, modo="nivel"):
+    L = [u"\U0001F4CA <b>N\u00edvel do plantel</b> \u2014 %d atletas, escala 0 a 100"
+         % len(plantel)]
+
+    def bloco(titulo, gente, com_pos):
+        if not gente:
+            return
+        med = sum(x["nivel"] for x in gente) / float(len(gente))
+        L.append("")
+        L.append(u"<b>%s</b> (%d, m\u00e9dia %.0f)" % (titulo, len(gente), med))
+        for a in sorted(gente, key=lambda x: (-x["nivel"], x["nome"])):
+            extra = ""
+            nl = _nivel_na_linha(a)
+            if nl is not None:
+                extra = (u" \u00b7 mant\u00e9m na linha" if nl == a["nivel"]
+                         else u" \u00b7 na linha %d" % nl)
+            L.append("  " + _linha_nivel(a, com_pos) + extra)
+
+    if modo == "pos":
+        for pos in M.POS_ORDEM:
+            bloco(pos, [a for a in plantel if a["pos"] == pos], False)
+    else:
+        bloco(u"\U0001F9E4 Goleiros", [a for a in plantel if a["goleiro"]], False)
+        bloco(u"\u26BD Linha", [a for a in plantel if not a["goleiro"]], True)
+
+    if nao_jogam:
+        L.append("")
+        L.append(u"<i>Ativos que n\u00e3o jogam (fora do montador): %s</i>"
+                 % ", ".join(n.title() for n in nao_jogam))
+    L.append("")
+    L.append(u"<i>\u2605 = atleta fiel. S\u00e3o os mesmos n\u00fameros que o montador usa: "
+             u"ele equilibra pela soma dos 6 titulares de linha de cada time.</i>")
+    return "\n".join(L)
+
+
+def _fmt_nivel_um(a, plantel):
+    grupo = sorted([x for x in plantel if x["goleiro"] == a["goleiro"]],
+                   key=lambda x: (-x["nivel"], x["nome"]))
+    lugar = next(i for i, x in enumerate(grupo, 1) if x["nome"] == a["nome"])
+    rotulo = "goleiros" if a["goleiro"] else "jogadores de linha"
+    med = sum(x["nivel"] for x in grupo) / float(len(grupo))
+    L = [u"\U0001F4CA <b>%s</b>" % a["nome"].title(),
+         u"  n\u00edvel <b>%d</b> de 100 \u00b7 %s" % (a["nivel"], a["pos"].title()),
+         u"  %d\u00ba de %d %s (m\u00e9dia do grupo %.0f)" % (lugar, len(grupo), rotulo, med),
+         u"  atleta fiel: %d pontos%s" % (a["fiel_pts"],
+                                          u" \u2605" if a["fiel"] else "")]
+    nl = _nivel_na_linha(a)
+    if nl is not None:
+        L.append(u"  na linha entra como zagueiro valendo <b>%d</b>%s"
+                 % (nl, u" (mant\u00e9m o n\u00edvel do gol)" if nl == a["nivel"] else ""))
+    return "\n".join(L)
+
+
+async def cmd_nivel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """'nivel' - o nivel de cada atleta, do mesmo cadastro que monta os times.
+
+    'nivel pos' agrupa por posicao; 'nivel NOME' traz um atleta so (aceita apelido)."""
+    if not so_eu(update):
+        await negar_acesso(update)
+        return
+    txt = (update.message.text or "").strip()
+    resto = _re.sub(r"^/?n[i\u00ed]ve(l|is)\b", "", txt, flags=_re.I).strip(" :,-")
+    await update.message.reply_text(u"\U0001F4CA Buscando o cadastro...")
+    try:
+        plantel, nao_jogam = await asyncio.to_thread(_nivel_plantel)
+    except Exception as e:
+        await update.message.reply_text(u"\u274C N\u00e3o consegui ler o cadastro: %s" % e)
+        return
+    if not plantel:
+        await update.message.reply_text(u"Cadastro vazio - nenhum atleta ativo que joga.")
+        return
+    if resto and _re.match(r"^(pos|posi[c\u00e7][a\u00e3]o|posicoes|posi\u00e7\u00f5es)$",
+                           resto.lower()):
+        corpo = _fmt_nivel(plantel, nao_jogam, modo="pos")
+    elif resto:
+        alias = await asyncio.to_thread(carregar_alias)
+        nome, ok = _resolver(resto, alias)
+        alvo = next((a for a in plantel if a["nome"] == nome), None) if ok else None
+        if not alvo:
+            await update.message.reply_text(
+                u"N\u00e3o achei <b>%s</b> no cadastro de quem joga. Eu aceito apelido "
+                u"(pastor, jacar\u00e9...). Manda <i>nivel</i> sem nome para a lista inteira."
+                % resto, parse_mode="HTML")
+            return
+        corpo = _fmt_nivel_um(alvo, plantel)
+    else:
+        corpo = _fmt_nivel(plantel, nao_jogam)
+    for parte in _partes_telegram(corpo):
+        await update.message.reply_text(parte, parse_mode="HTML",
+                                        disable_web_page_preview=True)
+
+
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not so_eu(update):
         await negar_acesso(update)
@@ -821,6 +960,7 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "  • <b>2times</b> / <b>3times</b> — montar os times dos confirmados "
         "(<i>2times egnaldo linha lucas gol</i> para escolher onde eles jogam)\n"
         "  • <b>desfazer NOME</b> — apagar o último lançamento do boteco\n"
+        "  • <b>nivel</b> — o nível de cada atleta (<i>nivel pos</i> agrupa por posição, <i>nivel NOME</i> traz um só)\n"
         "  • <b>presença</b> — ver a lista do sábado; "
         "<i>presença add NOME</i> inclui e <i>presença tira NOME</i> tira "
         "(funciona mesmo com o site travado das 13h à meia-noite)",
@@ -861,6 +1001,8 @@ async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await cmd_boteco(update, ctx)
     if _re.match(r"^/?presen[çc]a\b", txt.lower()):
         return await cmd_presenca(update, ctx)
+    if _re.match(r"^/?n[ií]ve(l|is)\b", txt.lower()):
+        return await cmd_nivel(update, ctx)
     d = pendentes.get(cid)
     if not d and cid in pendentes_times:
         # ajuste dos times por chat
@@ -971,6 +1113,8 @@ def main():
     app.add_handler(CommandHandler("bar", cmd_boteco))
     app.add_handler(CommandHandler("presenca", cmd_presenca))
     app.add_handler(CommandHandler("presenca_add", cmd_presenca))
+    app.add_handler(CommandHandler("nivel", cmd_nivel))
+    app.add_handler(CommandHandler("niveis", cmd_nivel))
     app.add_handler(MessageHandler(filters.PHOTO, on_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     app.add_handler(CallbackQueryHandler(on_button))
