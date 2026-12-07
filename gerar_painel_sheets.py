@@ -379,17 +379,27 @@ def dados_financeiro(T):
     pgto_ts = C.pagamentos_por_atleta(T.get("PixCobrancas", []), ini=ini_mes)
     linhas = []
     for nome in ativos:
-        if nome in isentos:
-            linhas.append({"nome": nome.title(), "total": 0.0, "pago": 0.0,
-                           "saldo": 0.0, "situacao": "Isento"})
-            continue
         r = pag.get(nome)
         if not r:
+            # Isento costuma ficar sem linha ate consumir algo: segue como isento.
+            # Nao-isento sem linha no mes e caso da auditoria da virada, nao desta tela.
+            if nome in isentos:
+                linhas.append({"nome": nome.title(), "total": 0.0, "pago": 0.0,
+                               "saldo": 0.0, "situacao": "Isento"})
             continue
         ext = C.extrato(r, cons_ts.get(nome, []), pgto_ts.get(nome, []), ini_mes)
+        saldo = round(ext["total"] - ext["pago"], 2)
+        # Isento e isento de MENSALIDADE, nao de boteco nem de resenha. Ate 07/12/2026
+        # esta funcao devolvia saldo 0 e "Isento" para todo isento, sem nem ler a linha
+        # dele: a divida de consumo ficava invisivel na aba Pagar e, pior, na trava de
+        # presenca (devedores_acima le daqui). A cobranca Pix saia certa - so a tela
+        # mentia. Agora quem nao deve nada continua com o rotulo Isento e quem deve
+        # aparece com o valor, como qualquer um.
+        sit = C.situacao(r, ext)
+        if nome in isentos and saldo <= 0.009:
+            sit = "Isento"
         linhas.append({"nome": nome.title(), "total": ext["total"], "pago": ext["pago"],
-                       "saldo": round(ext["total"] - ext["pago"], 2),
-                       "situacao": C.situacao(r, ext)})
+                       "saldo": saldo, "situacao": sit})
     ordem = {"Atrasado": 0, "Mês em aberto": 1, "Em dia": 2, "Isento": 3}
     linhas.sort(key=lambda x: (ordem[x["situacao"]], x["nome"]))
     return linhas
