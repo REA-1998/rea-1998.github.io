@@ -56,7 +56,10 @@ def _liberados():
 
 
 def devedores():
-    """{Nome: saldo} de quem deve ACIMA do limite. Isento tem saldo 0 e nunca entra."""
+    """{Nome: saldo} de quem deve ACIMA do limite.
+
+    Isento de mensalidade entra quando deve boteco - a isencao e da mensalidade, nao do
+    consumo. Ate 07/12/2026 todo isento vinha com saldo 0 daqui (b732568)."""
     T = S.carregar()
     return {x["nome"]: x["saldo"] for x in S.dados_financeiro(T) if x["saldo"] > LIMITE}
 

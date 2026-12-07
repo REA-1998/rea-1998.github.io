@@ -17,6 +17,8 @@
 !conta.py
 !reconciliar_cobrancas.py
 !auditoria_mes.py
+!auditoria_cobranca.py
+!fechamento_mes.py
 !entrada_estoque.py
 !precos.py
 !resumo_boteco.py

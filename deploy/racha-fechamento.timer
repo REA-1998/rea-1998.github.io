@@ -1,0 +1,12 @@
+[Unit]
+Description=Fechamento do mes todo dia 1o, depois da virada e da auditoria (Racha REA)
+
+[Timer]
+# 08:00 gera as cobrancas, 08:10 roda a auditoria da virada (que cria linha que faltou),
+# 08:20 congela o retrato do mes passado - nessa ordem, senao o carry e congelado antes
+# das linhas do mes novo existirem.
+OnCalendar=*-*-01 08:20:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

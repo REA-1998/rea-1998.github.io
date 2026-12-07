@@ -1,0 +1,13 @@
+[Unit]
+Description=Congela o fechamento do mes passado e confere o carry para o mes novo (Racha REA)
+After=network-online.target racha-cobranca.service racha-auditoria.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=racha
+WorkingDirectory=/opt/racha/app
+EnvironmentFile=/opt/racha/app/.env
+ExecStart=/opt/racha/venv/bin/python /opt/racha/app/fechamento_mes.py
+# 1 = achou problema e avisou no Telegram. Nao e falha do servico.
+SuccessExitStatus=0 1

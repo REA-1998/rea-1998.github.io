@@ -69,7 +69,8 @@ def carregar():
     out = {a: _ler(sh, a) for a in ABAS}
     # Abas opcionais: só existem depois que o recurso foi ligado. Se a aba não existe,
     # lista vazia é a resposta certa. Qualquer OUTRO erro tem que estourar — ver _ler().
-    for aba in ("PixCobrancas", "UltimoRacha", "Times", "BarProdutos", "BarConsumo"):
+    for aba in ("PixCobrancas", "UltimoRacha", "Times", "BarProdutos", "BarConsumo",
+                "Fechamentos"):
         out[aba] = _ler(sh, aba, obrigatoria=False)
     if not out.get("Atletas"):
         raise RuntimeError("aba Atletas veio vazia — não vou publicar um painel sem dados")
@@ -541,7 +542,11 @@ def devedores_acima(T, limite=None):
     Mesmo numero da aba Financeiro (saldo em aberto do mes) e mesmo critério do
     trava_presenca.py, que desfaz no servidor o que passar pela trava do navegador: a do
     site e so JavaScript com dados da hora em que a pagina foi gerada, entao uma aba
-    antiga passa por cima dela. Isento tem saldo 0 e nunca entra.
+    antiga passa por cima dela.
+
+    Isento de mensalidade ENTRA quando deve boteco: a isencao e da mensalidade, nao do
+    consumo. Ate 07/12/2026 dados_financeiro devolvia saldo 0 para todo isento e eles
+    passavam pela trava devendo (b732568).
     """
     if limite is None:
         limite = float(os.environ.get("TRAVA_PRESENCA", "90"))

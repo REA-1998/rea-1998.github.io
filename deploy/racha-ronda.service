@@ -1,0 +1,13 @@
+[Unit]
+Description=Ronda diaria contra divida sem cobranca (Racha REA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=racha
+WorkingDirectory=/opt/racha/app
+EnvironmentFile=/opt/racha/app/.env
+ExecStart=/opt/racha/venv/bin/python /opt/racha/app/auditoria_cobranca.py
+# 1 = achou problema e avisou no Telegram. Nao e falha do servico.
+SuccessExitStatus=0 1

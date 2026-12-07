@@ -101,5 +101,38 @@ Pagamentos + no painel. O `PANEL_REFRESH_CMD` no `.env` faz o site atualizar na 
 - `deploy.sh` — `git pull` + `pip install` (auto-deploy)
 - `racha-panel.{service,timer}` — regenera o painel (15 min)
 - `racha-deploy.{service,timer}` — puxa atualizações do GitHub (5 min)
+- `racha-cobrancas.{service,timer}` — mantém o QR igual à dívida de hoje (15 min)
+- `racha-trava.{service,timer}` — desfaz a presença de quem deve acima do limite
+- `racha-presenca.{service,timer}` — fecha a lista do sábado (13h)
+- `racha-resumo.{service,timer}` — resumo do boteco no Telegram (terça, 9h)
+- `racha-cobranca.{service,timer}` — vira o mês e gera as cobranças (dia 1º, 08h00)
+- `racha-auditoria.{service,timer}` — auditoria da virada (dia 1º, 08h10)
+- `racha-fechamento.{service,timer}` — congela o fechamento do mês (dia 1º, 08h20)
+- `racha-ronda.{service,timer}` — ronda diária contra dívida sem cobrança (10h)
+
+## O dia 1º, em ordem
+
+A ordem dos três timers do dia 1º é load-bearing:
+
+1. **08h00** `racha-cobranca` — `virar_mes()` cria a linha de cada atleta ativo no mês
+   novo, trazendo o saldo do mês anterior como `s_a`, e gera as cobranças Pix.
+2. **08h10** `racha-auditoria` — confere a virada e cria a linha que faltou (é a única
+   correção automática dela); o resto vai relatado no Telegram.
+3. **08h20** `racha-fechamento` — congela o retrato do mês que acabou na aba
+   `Fechamentos` e confere se o saldo do último dia é o mesmo `s_a` que entrou no dia 1º.
+
+Invertendo 1 e 3 o fechamento congela o carry antes das linhas do mês novo existirem: a
+coluna `passou_s_a` fica em branco e a conferência só acontece na rodada seguinte.
+
+## A aba Fechamentos
+
+Uma linha por atleta por mês, gravada uma vez e nunca reescrita: `devido`, `pago`,
+`saldo_final` (o que ficou no último dia) e `passou_s_a` (o que entrou no dia 1º). É o que
+torna duas perguntas respondíveis para sempre — se o carry bateu, e se alguém editou mês
+fechado depois. Sem ela, o saldo do mês anterior é recalculado na hora, e uma edição no
+mês fechado muda as duas pontas juntas, apagando o próprio rastro.
+
+Marcar um ajuste deliberado: `[ajuste]` na obs da linha do mês NOVO, com a razão. A
+conferência passa a listar aquele atleta nos números em vez de apontá-lo como erro.
 - `Caddyfile.racha` — bloco do Caddy (subdomínio → /opt/racha/site)
 - `.env.example` — modelo de configuração (copiar para `/opt/racha/app/.env`)

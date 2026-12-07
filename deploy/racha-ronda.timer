@@ -1,0 +1,11 @@
+[Unit]
+Description=Confere todo dia de manha se existe divida que ninguem esta cobrando
+
+[Timer]
+# 10h: o reconciliador ja passou a noite inteira consertando o que da para consertar
+# sozinho. O que ainda estiver errado as 10h e porque precisa de gente.
+OnCalendar=*-*-* 10:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

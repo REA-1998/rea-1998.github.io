@@ -1249,6 +1249,154 @@ async def cmd_posicao(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         parse_mode="HTML", reply_markup=kb)
 
 
+MESES_FECH = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET",
+               "OUT", "NOV", "DEZ"]
+
+
+def _brl(v):
+    """-1234.5 -> '-R$ 1.234,50'. Numero de dinheiro se le com ponto de milhar."""
+    s = "%0.2f" % abs(v)
+    inteiro, dec = s.split(".")
+    grupos = ""
+    while len(inteiro) > 3:
+        grupos = "." + inteiro[-3:] + grupos
+        inteiro = inteiro[:-3]
+    return "%sR$ %s%s,%s" % ("-" if v < -0.0001 else "", inteiro, grupos, dec)
+
+
+def _mes_seguinte_fech(mes):
+    """'NOV 2026' -> 'DEZ 2026'."""
+    p = str(mes or "").strip().upper().split()
+    if len(p) != 2 or p[0] not in MESES_FECH:
+        return ""
+    i = MESES_FECH.index(p[0])
+    try:
+        ano = int(p[1])
+    except ValueError:
+        return ""
+    return "JAN %d" % (ano + 1) if i == 11 else "%s %d" % (MESES_FECH[i + 1], ano)
+
+
+def _explica_carry(f, prox):
+    """Por que o saldo que passou e diferente do que fechou, quando ha explicacao.
+
+    Mesma regra do fechamento_mes.py e do auditoria_cobranca.py: ajuste marcado com
+    [ajuste] na obs do mes novo, multa de virada embutida no s_a em vez da coluna
+    multa_chu (convencao de ate outubro/2026) e credito que a virada antiga nao levava
+    adiante. Devolve o texto da explicacao, ou None quando e erro de verdade."""
+    dif = round(_nfb(f.get("passou_s_a")) - _nfb(f.get("saldo_final")), 2)
+    saldo = _nfb(f.get("saldo_final"))
+    if prox and "[ajuste]" in str(prox.get("obs", "")).lower():
+        return u"ajuste à mão, com a razão na obs"
+    multa = _nfb(prox.get("multa_chu")) if prox else 0.0
+    if abs(dif - 30.0) <= 0.011 and multa <= 0.011:
+        return u"multa de virada embutida no s_a (cobrança certa)"
+    if abs(dif - 30.0) <= 0.011 and multa >= 29.989:
+        return None          # multa cobrada duas vezes: isso é erro, e dos caros
+    if saldo < -0.011 and abs(_nfb(f.get("passou_s_a"))) <= 0.011:
+        return u"crédito que a virada antiga não levava adiante"
+    return None
+
+
+def _texto_fechamento():
+    """Como cada mes fechou e quanto passou para o seguinte.
+
+    Le a aba Fechamentos, que e o retrato congelado de cada mes (fechamento_mes.py, todo
+    dia 1o). Sem ela nao ha como saber se o saldo do dia 31 foi o mesmo que entrou no dia
+    1o: a linha do mes anterior pode ter sido editada depois, e o recalculo na hora muda
+    as duas pontas juntas."""
+    import datetime
+    import conta as C
+    sh = sheet()
+    try:
+        fech = sh.worksheet("Fechamentos").get_all_records()
+    except Exception:
+        fech = []
+    pg = sh.worksheet("Pagamentos").get_all_records()
+    idx = {(str(r.get("mes", "")).strip().upper(),
+            str(r.get("atleta", "")).strip().upper()): r for r in pg}
+
+    def tem(r, campo):
+        return str(r.get(campo, "")).strip() != ""
+
+    L = [u"📘 <b>Fechamento mês a mês</b>"]
+    meses = sorted({str(r.get("mes", "")).strip().upper() for r in fech if r.get("mes")},
+                   key=C.ordem_mes)
+    if not meses:
+        L.append(u"\nNenhum mês congelado ainda. O fechamento roda sozinho todo dia 1º; "
+                 u"para congelar um mês na mão, no servidor: "
+                 u"<code>fechamento_mes.py \"NOV 2026\"</code>")
+    for mes in meses[-4:]:
+        prox_mes = _mes_seguinte_fech(mes)
+        rs = [r for r in fech if str(r.get("mes", "")).strip().upper() == mes]
+        aberto = sum(_nfb(r.get("saldo_final")) for r in rs if _nfb(r.get("saldo_final")) > 0)
+        credito = -sum(_nfb(r.get("saldo_final")) for r in rs if _nfb(r.get("saldo_final")) < 0)
+        devendo = sum(1 for r in rs if _nfb(r.get("saldo_final")) > 0.011)
+        com = [r for r in rs if tem(r, "passou_s_a")]
+        passou = sum(_nfb(r.get("passou_s_a")) for r in com)
+        base = sum(_nfb(r.get("saldo_final")) for r in com)
+        erros, explicadas = [], []
+        for r in com:
+            d = round(_nfb(r.get("passou_s_a")) - _nfb(r.get("saldo_final")), 2)
+            if abs(d) <= 0.011:
+                continue
+            por = _explica_carry(r, idx.get((prox_mes, str(r.get("atleta", "")).strip().upper())))
+            (explicadas if por else erros).append((r, d, por))
+        sobra = round(passou - base - sum(d for _, d, _ in explicadas), 2)
+
+        L.append(u"\n<b>%s</b> — no último dia: <b>%s</b> em aberto (%d de %d devendo)"
+                 % (mes, _brl(aberto), devendo, len(rs)))
+        if credito > 0.011:
+            L.append(u"  crédito de quem pagou adiantado: %s" % _brl(credito))
+        if not com:
+            L.append(u"  o mês seguinte ainda não existe na planilha")
+        elif not erros and abs(sobra) <= 0.011:
+            L.append(u"  passou para %s: <b>%s</b> ✅%s"
+                     % (prox_mes or u"o mês seguinte", _brl(passou),
+                        u" (com %d diferença(s) explicada(s))" % len(explicadas)
+                        if explicadas else u""))
+        else:
+            L.append(u"  passou <b>%s</b> para %s, e falta explicar %s 🚨"
+                     % (_brl(passou), prox_mes or u"o mês seguinte", _brl(sobra)))
+        for r, d, _por in erros:
+            L.append(u"  • %s: fechou %s, passou %s"
+                     % (str(r.get("atleta", "")).title(),
+                        _brl(_nfb(r.get("saldo_final"))), _brl(_nfb(r.get("passou_s_a")))))
+        for r, d, por in explicadas:
+            L.append(u"  <i>• %s: %s (%s)</i>"
+                     % (str(r.get("atleta", "")).title(), _brl(d), por))
+
+    hoje = datetime.date.today()
+    mes_at = "%s %d" % (MESES_FECH[hoje.month - 1], hoje.year)
+    rs = [r for r in pg if str(r.get("mes", "")).strip().upper() == mes_at]
+    if rs:
+        dev = sum(_nfb(r.get("s_a")) + _nfb(r.get("mensalidade")) + _nfb(r.get("multa_chu"))
+                  + _nfb(r.get("consumo")) for r in rs)
+        pago = sum(_nfb(r.get("valor_pago")) for r in rs)
+        L.append(u"\n<b>%s</b> (em andamento, dia %d)" % (mes_at, hoje.day))
+        L.append(u"  cobrado %s · recebido %s · em aberto <b>%s</b>"
+                 % (_brl(dev), _brl(pago), _brl(dev - pago)))
+    L.append(u"\n<i>O retrato de cada mês fica congelado na aba Fechamentos da planilha: "
+             u"é ele que prova que o saldo do dia 31 é o mesmo que entrou no dia 1º.</i>")
+    return "\n".join(L)
+
+
+async def cmd_fechamento(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """'fechamento' - como cada mes fechou e quanto passou para o mes seguinte."""
+    if not so_eu(update):
+        await negar_acesso(update)
+        return
+    await update.message.reply_text(u"\U0001F4D8 Levantando os fechamentos...")
+    try:
+        txt = await asyncio.to_thread(_texto_fechamento)
+    except Exception as e:
+        await update.message.reply_text(u"\u274c N\u00e3o consegui montar: %s" % e)
+        return
+    for parte in _partes_telegram(txt):
+        await update.message.reply_text(parte, parse_mode="HTML",
+                                        disable_web_page_preview=True)
+
+
 def _texto_comandos():
     """Fonte UNICA da ajuda: /start, /help e 'comandos' mostram esta mesma lista, para
     nao existir uma lista certa e outra desatualizada."""
@@ -1272,6 +1420,9 @@ lanço no painel.
   • <code>boteco</code> — consumo da semana, quem deve, resenha e estoque
   • <code>boteco mes</code> — o mês inteiro
   • <code>desfazer NOME</code> — apaga o último lançamento do boteco dele
+
+💰 <b>Dinheiro</b>
+  • <code>fechamento</code> — como cada mês fechou e quanto passou para o seguinte
 
 👥 <b>Times</b>
   • <code>2times</code> / <code>3times</code> / <code>4times</code> — monta os times dos confirmados
@@ -1337,6 +1488,8 @@ async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await cmd_desfazer(update, ctx)
     if _re.match(r"^/?(boteco|bar)\b", txt.lower()):
         return await cmd_boteco(update, ctx)
+    if _re.match(r"^/?fechamento", txt.lower()):
+        return await cmd_fechamento(update, ctx)
     if _re.match(r"^/?presen[çc]a\b", txt.lower()):
         return await cmd_presenca(update, ctx)
     if _re.match(r"^/?(comandos|ajuda)\b", txt.lower()):
@@ -1476,6 +1629,7 @@ COMANDOS_MENU = [
     ("times", u"monta os times dos confirmados"),
     ("presenca", u"lista do s\u00e1bado (add/tira NOME)"),
     ("desfazer", u"apaga o \u00faltimo lan\u00e7amento do boteco"),
+    ("fechamento", u"como o m\u00eas fechou e o que passou para o seguinte"),
 ]
 
 
@@ -1497,6 +1651,7 @@ def main():
     app.add_handler(CommandHandler("desfazer", cmd_desfazer))
     app.add_handler(CommandHandler("boteco", cmd_boteco))
     app.add_handler(CommandHandler("bar", cmd_boteco))
+    app.add_handler(CommandHandler("fechamento", cmd_fechamento))
     app.add_handler(CommandHandler("presenca", cmd_presenca))
     app.add_handler(CommandHandler("presenca_add", cmd_presenca))
     app.add_handler(CommandHandler("nivel", cmd_nivel))
