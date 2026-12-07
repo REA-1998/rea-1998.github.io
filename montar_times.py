@@ -18,9 +18,9 @@ REGRAS (rev. 26/10/2026 v4):
  6) Goleiros que tambem jogam na linha (Egnaldo, Lucas): o Mateus decide no comando
     ("egnaldo linha", "lucas gol", ou os dois juntos). Sem escolha,
     automático: ordem de gol por nível (Alexandre > Iroshi > Egnaldo); goleiro que sobrar
-    joga na linha como ZAGUEIRO com NIVEL_GK_NA_LINHA (40), por não ser jogador de linha;
-    goleiro que faltar, o próximo assume. EXCEÇÃO: quem está em MESMO_NIVEL_NA_LINHA
-    (Egnaldo) joga igual nas duas funções e leva o próprio nível.
+    joga na linha como ZAGUEIRO; goleiro que faltar, o próximo assume. O nível que ele
+    vale na linha vem da coluna `nivel_linha` da aba Atletas (Egnaldo 35, Lucas 40);
+    quem não tem nada nessa coluna cai para NIVEL_GK_NA_LINHA (40).
  7) POSIÇÕES por cota: cada posição repartida o mais igual possível (dif. máx. 1 por
     posição entre times), de trás pra frente (ZAG→VOL→MEI→ATA); time com menos defensores
     tem preferência pelo próximo volante etc. Total de linha: dif. máx. 1.
@@ -44,26 +44,18 @@ EMOJI = {"AZUL": "🔵", "AMARELO": "🟡", "ROSA": "🩷", "VASCO": "⚫"}
 TITULARES_LINHA = 6
 POS_GK_NA_LINHA = "ZAGUEIRO"        # goleiro que vai pra linha entra como zagueiro
 NIVEL_GK_NA_LINHA = 40              # ... e cai pra este nivel, por nao ser jogador de linha
-# Excecao: quem joga igual nas duas funcoes mantem o proprio nivel (Mateus, 22/10/2026).
-MESMO_NIVEL_NA_LINHA = {"EGNALDO"}
-# Goleiro que tem nivel PROPRIO de linha, diferente do nivel de gol (Mateus, 23/11/2026):
-# o Lucas e 7 no gol e 35 na zaga. Tem prioridade sobre MESMO_NIVEL_NA_LINHA.
-NIVEL_NA_LINHA = {"LUCAS": 35}
 
 
 def _para_linha(j, avisos, motivo):
     """Tira o goleiro do gol e manda pra zaga, com o nivel que ele vale NA LINHA.
 
-    Tres casos, nesta ordem: quem tem nivel proprio de linha (NIVEL_NA_LINHA, caso do
-    Lucas) usa esse; quem joga igual nas duas funcoes (MESMO_NIVEL_NA_LINHA, caso do
-    Egnaldo) mantem o nivel do gol; o resto cai para NIVEL_GK_NA_LINHA, por nao ser
-    jogador de linha."""
-    k = _chave(j["nome"])
+    O nivel de linha mora na coluna `nivel_linha` da aba Atletas (um numero de 0 a 100,
+    editavel pelo bot com 'nivel NOME linha 35'). So quando a coluna esta vazia cai para
+    NIVEL_GK_NA_LINHA. Era uma lista no codigo ate 06/12/2026 - virou coluna para o Mateus
+    mexer sem me chamar."""
     j["pos"] = POS_GK_NA_LINHA
-    if k in NIVEL_NA_LINHA:
-        j["nivel"] = NIVEL_NA_LINHA[k]
-    elif k not in MESMO_NIVEL_NA_LINHA:
-        j["nivel"] = NIVEL_GK_NA_LINHA
+    nl = j.get("nivel_linha")
+    j["nivel"] = NIVEL_GK_NA_LINHA if nl is None else nl
     avisos.append(motivo)
 
 
@@ -89,7 +81,15 @@ def _cadastro(T):
             nivel = int(round(float(str(r.get("nivel", "")).replace(",", ".") or 0)))
         except ValueError:
             nivel = 0
+        # nivel_linha: quanto o goleiro vale quando joga na linha. Vazio = None (nao e 0:
+        # zero seria um nivel valido, e celula vazia significa "usa o padrao").
+        bruto_nl = str(r.get("nivel_linha", "")).replace(",", ".").strip()
+        try:
+            nivel_linha = int(round(float(bruto_nl))) if bruto_nl else None
+        except ValueError:
+            nivel_linha = None
         out[_chave(nome)] = {"nome": nome.upper(), "pos": pos, "nivel": nivel,
+                             "nivel_linha": nivel_linha,
                              "goleiro": str(r.get("goleiro", "")).strip().lower() == "sim"}
     return out
 
@@ -169,6 +169,7 @@ def montar(confirmados, T, n_times=None, egnaldo=None, gk_escolha=None):
             continue
         fp, ef = fiel.get(c["nome"], (0, False))
         jogadores.append({"nome": c["nome"], "pos": c["pos"], "nivel": c["nivel"],
+                          "nivel_linha": c["nivel_linha"],
                           "goleiro": c["goleiro"], "fiel_pts": fp, "fiel": ef,
                           "em_gol": False, "titular": False})
 
@@ -383,6 +384,7 @@ def montar_manual(por_cor, T):
                 nao.append(str(nome)); continue
             fp, ef = fiel.get(c["nome"], (0, False))
             t["atletas"].append({"nome": c["nome"], "pos": c["pos"], "nivel": c["nivel"],
+                                 "nivel_linha": c["nivel_linha"],
                                  "goleiro": c["goleiro"], "fiel_pts": fp, "fiel": ef,
                                  "em_gol": False, "titular": False})
         times.append(t)

@@ -979,12 +979,8 @@ def _nivel_na_linha(a):
     None quando nao e goleiro."""
     if not a["goleiro"]:
         return None
-    k = M._chave(a["nome"])
-    if k in M.NIVEL_NA_LINHA:
-        return M.NIVEL_NA_LINHA[k]
-    if k in M.MESMO_NIVEL_NA_LINHA:
-        return a["nivel"]
-    return M.NIVEL_GK_NA_LINHA
+    nl = a.get("nivel_linha")
+    return M.NIVEL_GK_NA_LINHA if nl is None else nl
 
 
 def _linha_nivel(a, com_pos=True):
@@ -1010,8 +1006,8 @@ def _fmt_nivel(plantel, nao_jogam, modo="nivel"):
             extra = ""
             nl = _nivel_na_linha(a)
             if nl is not None:
-                extra = (u" \u00b7 mant\u00e9m na linha" if nl == a["nivel"]
-                         else u" \u00b7 na linha %d" % nl)
+                extra = u" \u00b7 na linha %d%s" % (
+                    nl, u" (padr\u00e3o)" if a.get("nivel_linha") is None else "")
             L.append("  " + _linha_nivel(a, com_pos) + extra)
 
     if modo == "pos":
@@ -1044,15 +1040,23 @@ def _fmt_nivel_um(a, plantel):
                                           u" \u2605" if a["fiel"] else "")]
     nl = _nivel_na_linha(a)
     if nl is not None:
-        L.append(u"  na linha entra como zagueiro valendo <b>%d</b>%s"
-                 % (nl, u" (mant\u00e9m o n\u00edvel do gol)" if nl == a["nivel"] else ""))
+        if a.get("nivel_linha") is None:
+            extra = (u" \u2014 padr\u00e3o de goleiro, muda com <code>nivel %s linha 35</code>"
+                     % a["nome"].split()[0].lower())
+        elif nl == a["nivel"]:
+            extra = u" (o mesmo do gol)"
+        else:
+            extra = ""
+        L.append(u"  na linha entra como zagueiro valendo <b>%d</b>%s" % (nl, extra))
     return "\n".join(L)
 
 
 async def cmd_nivel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     """'nivel' - o nivel de cada atleta, do mesmo cadastro que monta os times.
 
-    'nivel pos' agrupa por posicao; 'nivel NOME' traz um atleta so (aceita apelido)."""
+    'nivel pos' agrupa por posicao; 'nivel NOME' traz um atleta so (aceita apelido).
+    'nivel NOME 70' altera o nivel; 'nivel NOME linha 35' altera quanto o goleiro vale
+    quando joga fora do gol (coluna nivel_linha). Os dois pedem confirmacao."""
     if not so_eu(update):
         await negar_acesso(update)
         return
@@ -1066,6 +1070,54 @@ async def cmd_nivel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     if not plantel:
         await update.message.reply_text(u"Cadastro vazio - nenhum atleta ativo que joga.")
+        return
+    # 'nivel NOME linha 35' -> altera o nivel que o GOLEIRO vale quando joga na linha
+    # (coluna nivel_linha da aba Atletas). Tem de ser testado ANTES do 'nivel NOME 70',
+    # senao "egnaldo linha" iria inteiro para o resolvedor de nomes e nao acharia ninguem.
+    m_lin = (_re.match(r"^(.+?)\s+(?:na\s+)?linha\s+(-?\d{1,4})$", resto, _re.I)
+             if resto else None)
+    if m_lin:
+        bruto, valor = m_lin.group(1).strip(), int(m_lin.group(2))
+        alias = await asyncio.to_thread(carregar_alias)
+        nome, ok = _resolver(bruto, alias)
+        alvo = next((a for a in plantel if a["nome"] == nome), None) if ok else None
+        if not alvo:
+            await update.message.reply_text(
+                u"Não achei <b>%s</b> no cadastro de quem joga, então não alterei "
+                u"nada. Eu aceito apelido." % bruto, parse_mode="HTML")
+            return
+        if not alvo["goleiro"]:
+            await update.message.reply_text(
+                u"<b>%s</b> não é goleiro, então ele já joga na linha com o "
+                u"nível dele (%d) — não alterei nada. O <i>nível na linha</i> "
+                u"serve só para goleiro que às vezes joga fora do gol.\n\n"
+                u"Se era o nível normal, manda <code>nivel %s %d</code>."
+                % (alvo["nome"].title(), alvo["nivel"], bruto, valor), parse_mode="HTML")
+            return
+        if not (NIVEL_MIN <= valor <= NIVEL_MAX):
+            await update.message.reply_text(
+                u"O nível vai de %d a %d e você mandou %d — não gravei."
+                % (NIVEL_MIN, NIVEL_MAX, valor))
+            return
+        if alvo.get("nivel_linha") == valor:
+            await update.message.reply_text(
+                u"%s já vale %d na linha. Nada a mudar." % (alvo["nome"].title(), valor))
+            return
+        atual = _nivel_na_linha(alvo)
+        pendentes_campo[update.effective_chat.id] = {
+            "atleta": alvo["nome"], "campo": "nivel_linha",
+            "rotulo": u"nível na linha", "de": atual, "para": valor}
+        kb = InlineKeyboardMarkup([[
+            InlineKeyboardButton(u"✅ Confirmar", callback_data="cad_ok"),
+            InlineKeyboardButton(u"❌ Cancelar", callback_data="cad_no")]])
+        await update.message.reply_text(
+            u"\U0001F9E4 <b>%s</b> · nível %d no gol\nna linha <b>%d</b>%s → "
+            u"<b>%d</b>\n\n<i>Só vale quando ele joga fora do gol — aí entra como "
+            u"zagueiro valendo isso. No gol, continua %d.</i>"
+            % (alvo["nome"].title(), alvo["nivel"], atual,
+               u" (padrão)" if alvo.get("nivel_linha") is None else "",
+               valor, alvo["nivel"]),
+            parse_mode="HTML", reply_markup=kb)
         return
     # 'nivel NOME 70' -> altera. O numero no fim e o que separa alterar de consultar;
     # 'nivel pos' e 'nivel NOME' nao terminam em numero, entao nao caem aqui.
@@ -1210,6 +1262,7 @@ lanço no painel.
   • <code>nivel pos</code> — agrupado por posição
   • <code>nivel NOME</code> — um atleta só
   • <code>nivel NOME 70</code> — <b>altera</b> o nível (pede confirmação e registra quem mudou)
+  • <code>nivel NOME linha 35</code> — <b>altera</b> quanto o goleiro vale quando joga na linha
 
 🎯 <b>Posição</b>
   • <code>posicao</code> — o plantel agrupado por posição
