@@ -109,6 +109,30 @@ Pagamentos + no painel. O `PANEL_REFRESH_CMD` no `.env` faz o site atualizar na 
 - `racha-auditoria.{service,timer}` — auditoria da virada (dia 1º, 08h10)
 - `racha-fechamento.{service,timer}` — congela o fechamento do mês (dia 1º, 08h20)
 - `racha-ronda.{service,timer}` — ronda diária contra dívida sem cobrança (10h)
+- `racha-caixa.{service,timer}` — confere o caixa contra o banco (10h05)
+
+## O caixa, e por que ele precisa de uma pessoa
+
+`caixa.py` é a fonte única da conta. A receita mora em DOIS lugares: a aba Movimentos era
+livro-caixa completo até Jul/2026 e, de Ago/2026 em diante, virou só registro de despesa,
+com a receita na coluna `valor_pago` do Pagamentos. Somar as duas abas sem o corte de
+`PRIMEIRO_MES_PAGAMENTOS` conta a mesma mensalidade duas vezes.
+
+A abertura é o `saldo_anterior` MAIS ANTIGO, e só ele: os outros são cópia do fechamento
+do mês anterior, e somá-los conta o mesmo dinheiro sete vezes.
+
+Em 09/12/2026 o caixa dos livros (6.065,93) foi conciliado contra o Itaú (1.574,99). A
+diferença de 4.490,94 virou uma linha de tipo `ajuste_conciliacao` no Movimentos, com a
+razão escrita na descrição — tipo próprio, e não `despesa`, para não contaminar o
+resultado de dezembro e para continuar visível até o extrato explicar. Quando explicar,
+essa linha é substituída pelas despesas de verdade.
+
+O furo existiu porque a corrente de saldos nunca encostou no banco: fechava ao centavo de
+janeiro a julho porque cada `saldo_anterior` era copiado do fechamento anterior. Coerente
+consigo mesma e cega por construção. É por isso que `racha-caixa` pede um número no
+Telegram a cada 7 dias em vez de só recalcular: a conciliação que não encosta no banco é
+o próprio erro que se quer evitar. O Mateus responde `caixa 1574,99` e a conferência do
+mesmo dia é exata.
 
 ## O dia 1º, em ordem
 

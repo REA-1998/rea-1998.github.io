@@ -19,6 +19,8 @@
 !auditoria_mes.py
 !auditoria_cobranca.py
 !fechamento_mes.py
+!caixa.py
+!auditoria_caixa.py
 !entrada_estoque.py
 !precos.py
 !resumo_boteco.py

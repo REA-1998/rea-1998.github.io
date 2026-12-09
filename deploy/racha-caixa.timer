@@ -1,0 +1,12 @@
+[Unit]
+Description=Confere o caixa e pede o saldo do banco quando faz tempo que ninguem confere
+
+[Timer]
+# 10h05: depois da racha-ronda das 10h, para os dois avisos nao chegarem juntos e
+# competirem pela atencao. O caixa nao muda de minuto em minuto; a hora exata e so
+# para o aviso cair junto com o resto da manha.
+OnCalendar=*-*-* 10:05:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

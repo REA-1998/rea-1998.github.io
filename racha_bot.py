@@ -1381,6 +1381,100 @@ def _texto_fechamento():
     return "\n".join(L)
 
 
+def _texto_caixa():
+    """Quanto o racha tem em caixa, com a memoria de calculo.
+
+    Usa o caixa.py, que e a fonte unica da conta: a receita mora em DOIS lugares (a aba
+    Movimentos ate Jul/2026 e a coluna valor_pago do Pagamentos de Ago/2026 em diante) e
+    somar os dois sem o corte conta a mesma mensalidade duas vezes."""
+    import caixa as K
+    cx, partes, ignoradas = K.calcular(sheet())
+    L = [u"\U0001F4B0 <b>Caixa do racha</b>", ""]
+    for rotulo, v in partes:
+        if abs(v) < 0.005:
+            continue
+        L.append(u"  %s: <b>%s</b>" % (rotulo, K.brl(v)))
+    L.append("")
+    L.append(u"<b>Caixa hoje: %s</b>" % K.brl(cx))
+    for x in ignoradas:
+        L.append(u"\U0001F6A8 linha do Pagamentos com mes ilegivel fora da conta: %s" % x)
+
+    ult = K.ultimo_informado(sheet())
+    L.append("")
+    if not ult:
+        L.append(u"<i>Nenhum saldo de banco informado ainda. Me manda "
+                 u"<code>caixa 1234,56</code> com o saldo do Itau que eu passo a "
+                 u"conferir todo dia.</i>")
+    else:
+        banco = K.nf(ult.get("saldo_banco"))
+        dif = round(cx - banco, 2)
+        L.append(u"<i>Última conferência: %s em %s.</i>"
+                 % (K.brl(banco), ult.get("data")))
+        if abs(dif) <= K.CENTAVO:
+            L.append(u"<i>Bate com o banco \u2705</i>")
+        else:
+            L.append(u"<i>Desde então os livros andaram %s%s.</i>"
+                     % ("+" if dif >= 0 else "", K.brl(dif)))
+        L.append(u"<i>Para conferir de novo: <code>caixa &lt;saldo do Itaú&gt;</code></i>")
+    return "\n".join(L)
+
+
+def _gravar_caixa(valor):
+    """Registra o saldo do banco e devolve (caixa, diferenca)."""
+    import caixa as K
+    sh = sheet()
+    cx, _, _ = K.calcular(sh)
+    dif = K.registrar(sh, valor, cx, "informado no Telegram")
+    return cx, dif
+
+
+async def cmd_caixa(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """'caixa' - quanto tem em caixa. 'caixa 1234,56' registra o saldo do Itau."""
+    if not so_eu(update):
+        await negar_acesso(update)
+        return
+    txt = (update.message.text or "").strip()
+    m = _re.match(r"^/?caixa\s+(.+)$", txt, _re.I)
+    if m:
+        bruto = m.group(1).strip().replace("R$", "").replace(" ", "")
+        # 1.574,99 e 1574.99 valem o mesmo; o ponto de milhar sai, a virgula vira ponto
+        if "," in bruto:
+            bruto = bruto.replace(".", "").replace(",", ".")
+        try:
+            valor = float(bruto)
+        except ValueError:
+            await update.message.reply_text(
+                u"\u274c N\u00e3o entendi o valor %r. Use <code>caixa 1574,99</code>."
+                % m.group(1).strip(), parse_mode="HTML")
+            return
+        await update.message.reply_text(u"\U0001F4B0 Conferindo com os livros...")
+        try:
+            cx, dif = await asyncio.to_thread(_gravar_caixa, valor)
+        except Exception as e:
+            await update.message.reply_text(u"\u274c N\u00e3o consegui: %s" % e)
+            return
+        if abs(dif) <= 0.011:
+            await update.message.reply_text(
+                u"\u2705 <b>Bate.</b> Banco %s, livros %s. Conferência registrada."
+                % (_brl(valor), _brl(cx)), parse_mode="HTML")
+        else:
+            await update.message.reply_text(
+                u"\U0001F6A8 <b>N\u00e3o bate.</b> Banco %s, livros %s \u2014 %s de "
+                u"diferen\u00e7a.\nRegistrei na aba Conciliacao. A compara\u00e7\u00e3o "
+                u"de hoje \u00e9 exata: nada aconteceu entre a leitura do banco e a conta."
+                % (_brl(valor), _brl(cx), _brl(dif)), parse_mode="HTML")
+        return
+    await update.message.reply_text(u"\U0001F4B0 Somando o caixa...")
+    try:
+        corpo = await asyncio.to_thread(_texto_caixa)
+    except Exception as e:
+        await update.message.reply_text(u"\u274c N\u00e3o consegui montar: %s" % e)
+        return
+    for parte in _partes_telegram(corpo):
+        await update.message.reply_text(parte, parse_mode="HTML",
+                                        disable_web_page_preview=True)
+
+
 async def cmd_fechamento(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     """'fechamento' - como cada mes fechou e quanto passou para o mes seguinte."""
     if not so_eu(update):
@@ -1423,6 +1517,8 @@ lanço no painel.
 
 💰 <b>Dinheiro</b>
   • <code>fechamento</code> — como cada mês fechou e quanto passou para o seguinte
+  • <code>caixa</code> — quanto o racha tem em caixa
+  • <code>caixa 1574,99</code> — informa o saldo do Itaú e confere
 
 👥 <b>Times</b>
   • <code>2times</code> / <code>3times</code> / <code>4times</code> — monta os times dos confirmados
@@ -1490,6 +1586,8 @@ async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await cmd_boteco(update, ctx)
     if _re.match(r"^/?fechamento", txt.lower()):
         return await cmd_fechamento(update, ctx)
+    if _re.match(r"^/?caixa\b", txt.lower()):
+        return await cmd_caixa(update, ctx)
     if _re.match(r"^/?presen[çc]a\b", txt.lower()):
         return await cmd_presenca(update, ctx)
     if _re.match(r"^/?(comandos|ajuda)\b", txt.lower()):
@@ -1630,6 +1728,7 @@ COMANDOS_MENU = [
     ("presenca", u"lista do s\u00e1bado (add/tira NOME)"),
     ("desfazer", u"apaga o \u00faltimo lan\u00e7amento do boteco"),
     ("fechamento", u"como o m\u00eas fechou e o que passou para o seguinte"),
+    ("caixa", u"quanto tem em caixa (caixa 1574,99 confere com o banco)"),
 ]
 
 
@@ -1652,6 +1751,7 @@ def main():
     app.add_handler(CommandHandler("boteco", cmd_boteco))
     app.add_handler(CommandHandler("bar", cmd_boteco))
     app.add_handler(CommandHandler("fechamento", cmd_fechamento))
+    app.add_handler(CommandHandler("caixa", cmd_caixa))
     app.add_handler(CommandHandler("presenca", cmd_presenca))
     app.add_handler(CommandHandler("presenca_add", cmd_presenca))
     app.add_handler(CommandHandler("nivel", cmd_nivel))
