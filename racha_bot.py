@@ -582,7 +582,9 @@ async def cmd_boteco(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # A trava vive em tres lugares e eles tem de concordar: o botao do site (JavaScript),
 # o trava_presenca.py (desfaz no servidor o que passou) e aqui. O limite e um so, do .env.
 ARQ_LIBERADOS = os.path.join(str(APP_DIR), ".liberados_presenca.json")
-LIBERADO_DIAS = 7       # uma liberacao vale por um racha, nao para sempre
+# Uma liberacao vale por UM racha: do dia em que foi dada ate o sabado que ela cobre.
+# A regra esta em conta.liberacao_vale() -- antes eram 7 dias corridos aqui, e como a
+# trava roda sabado 12h45 isso perdoava dois rachas (caso do CHICLETE em 12/12/2026).
 
 
 def _limite_trava():
@@ -603,15 +605,8 @@ def _liberados_ler():
             d = json.load(f)
     except Exception:
         return {}
-    corte = datetime.datetime.now() - datetime.timedelta(days=LIBERADO_DIAS)
-    out = {}
-    for n, q in (d or {}).items():
-        try:
-            if datetime.datetime.fromisoformat(str(q)) >= corte:
-                out[str(n).upper()] = str(q)
-        except ValueError:
-            continue
-    return out
+    import conta as C   # a regra de validade e uma so, em conta.py
+    return {str(n).upper(): str(q) for n, q in (d or {}).items() if C.liberacao_vale(q)}
 
 
 def _liberados_gravar(d):
@@ -804,14 +799,17 @@ async def cmd_presenca(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         acima = [(n, deve[n]) for n in bons if n in deve]
         if acima:
             await asyncio.to_thread(_liberar, [n for n, _ in acima])
+            import conta as _C   # mesma regra de validade do trava_presenca.py
+            _sab = _C.sabado_de(datetime.date.today()).strftime("%d/%m")
             await update.message.reply_text(
                 u"\U0001F4B3 <b>%s</b> est%s acima do limite de R$ %.0f em aberto \u2014 pelo "
                 u"site n\u00e3o conseguiria confirmar.\n\nVou incluir porque o pedido foi seu, "
-                u"e liberei da trava autom\u00e1tica por %d dias. Se n\u00e3o era isso, mande "
+                u"e liberei da trava autom\u00e1tica <b>s\u00f3 para o racha de %s</b>. "
+                u"Depois dele a d\u00edvida trava de novo. Se n\u00e3o era isso, mande "
                 u"<i>presenca tira NOME</i>."
                 % (", ".join(u"%s (R$ %.2f)" % (n, v) for n, v in acima),
                    u"\u00e1" if len(acima) == 1 else u"\u00e3o",
-                   _limite_trava(), LIBERADO_DIAS),
+                   _limite_trava(), _sab),
                 parse_mode="HTML")
     else:
         await asyncio.to_thread(_revogar, bons)

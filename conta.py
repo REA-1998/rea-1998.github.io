@@ -87,6 +87,30 @@ def pagamentos_por_atleta(rows, ini=None, fim=None):
 MESES3 = ("JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
 
 
+def sabado_de(d):
+    """O sábado que um dia cobre: o próprio dia se já for sábado, senão o próximo."""
+    return d + datetime.timedelta(days=(5 - d.weekday()) % 7)
+
+
+def liberacao_vale(iso, hoje=None):
+    """A liberação manual da presença vale por UM racha: do dia em que foi dada até o
+    sábado que ela cobre, inclusive.
+
+    Antes eram 7 dias corridos, e isso perdoava DOIS rachas: a trava roda sábado 12h45 e
+    uma liberação dada no sábado 13h24 — depois do corte, que é quando o tesoureiro mexe
+    nisso — ainda estava viva na rodada do sábado seguinte. Foi o caso do CHICLETE,
+    liberado em 12/12/2026 e ainda destravado em 14/12.
+
+    A liberação existe para o atleta que esqueceu de confirmar ou que está devendo e
+    acertou em dinheiro; não é perdão permanente (Mateus, 14/12/2026)."""
+    hoje = hoje or datetime.date.today()
+    try:
+        d = datetime.datetime.fromisoformat(str(iso)).date()
+    except (TypeError, ValueError):
+        return False
+    return d <= hoje <= sabado_de(d)
+
+
 def ordem_mes(mes):
     """'OUT 2026' -> (2026, 10). Serve para percorrer os meses na ordem certa."""
     p = str(mes or "").strip().upper().split()

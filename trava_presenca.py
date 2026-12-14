@@ -44,15 +44,9 @@ def _liberados():
             d = json.load(f)
     except Exception:
         return set()
-    corte = datetime.datetime.now() - datetime.timedelta(days=7)
-    out = set()
-    for n, q in (d or {}).items():
-        try:
-            if datetime.datetime.fromisoformat(str(q)) >= corte:
-                out.add(str(n).upper())
-        except ValueError:
-            continue
-    return out
+    # a regra de validade mora em conta.py, para o bot e esta rotina nao discordarem
+    import conta as C
+    return {str(n).upper() for n, q in (d or {}).items() if C.liberacao_vale(q)}
 
 
 def devedores():
