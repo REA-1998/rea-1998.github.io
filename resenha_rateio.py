@@ -125,17 +125,24 @@ def main():
         raise SystemExit("não achei no cadastro: %s\n(confira o nome ou cadastre o apelido)"
                          % ", ".join(desconhecidos))
 
-    # o que já existe desse item nesse dia, para não lançar duas vezes
+    # O que já existe desse item, EM QUALQUER DATA. De propósito sem filtrar por dia: o
+    # atleta pode lançar a própria resenha pelo site, e aí o webhook carimba a data de
+    # HOJE, não a do evento — foi assim que o Arnaldo pagou 2x a resenha de 12/12 em
+    # 14/12/2026. O nome do item já identifica o evento, então ele é a chave certa.
     bc = sh.worksheet("BarConsumo").get_all_records()
     ja = collections.Counter()
     consumiu_no_dia = set()
     for r in bc:
-        if str(r.get("data", "")).strip() != dia.isoformat():
-            continue
         atleta = str(r.get("atleta", "")).strip().upper()
-        consumiu_no_dia.add(atleta)
         if str(r.get("produto", "")).strip().lower() == nome_item.lower():
             ja[atleta] += int(nf(r.get("qtd")))
+        # A conferência cruzada é outra pergunta: quem estava no churrasco e não marcou
+        # nada NO BOTECO. Presa na data do evento e SEM contar o item da resenha — senão,
+        # depois do rateio lançado, todo mundo "marcou consumo" e a conferência passa a
+        # responder "ninguém" a partir da segunda rodada.
+        if (str(r.get("data", "")).strip() == dia.isoformat()
+                and str(r.get("produto", "")).strip().lower() != nome_item.lower()):
+            consumiu_no_dia.add(atleta)
 
     agora = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     novas, pulados, total = [], [], 0.0
