@@ -85,6 +85,8 @@ def main():
     ap.add_argument("--listar", action="store_true")
     ap.add_argument("--encerrar", action="store_true", help="tira todos os itens de resenha")
     ap.add_argument("--generico", action="store_true", help="volta aos itens fixos de 20/5")
+    ap.add_argument("--forcar", action="store_true",
+                    help="confirma o --encerrar, que deixa o boteco sem resenha")
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
 
@@ -117,6 +119,17 @@ def main():
 
     # ------------------------------------------------- quem deve ficar ativo
     if a.encerrar:
+        # Encerrar deixa o boteco SEM item de resenha, e foi exatamente isso que aconteceu
+        # em 12/12/2026: o churrasco rolou sem ninguem conseguir lancar, so 7 de 13
+        # presentes marcaram algo no boteco e a contagem do dia acusou 28 unidades
+        # faltando. O racha-resenha.timer repoe o item em ate 24h, entao encerrar virou
+        # coisa temporaria -- se e isso mesmo, confirme com --forcar.
+        if not a.forcar:
+            print("encerrar deixa o boteco sem item de resenha para lancar.")
+            print("Foi o que causou o 12/12/2026 (churrasco sem ninguem conseguir lancar).")
+            print("O racha-resenha.timer repoe sozinho em ate 24h.")
+            print("Se e isso mesmo que voce quer, repita com --forcar.")
+            return 1
         querer = {}
         print("encerrando: nenhum item de resenha fica no boteco")
     elif a.generico:

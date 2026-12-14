@@ -1,0 +1,12 @@
+[Unit]
+Description=Garante que o boteco sempre tenha item de resenha para lancar (Racha REA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=racha
+WorkingDirectory=/opt/racha/app
+EnvironmentFile=/opt/racha/app/.env
+ExecStart=/opt/racha/venv/bin/python /opt/racha/app/resenha_rolar.py
+SuccessExitStatus=0 1

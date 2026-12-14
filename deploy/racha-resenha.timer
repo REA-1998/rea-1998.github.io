@@ -1,0 +1,13 @@
+[Unit]
+Description=Rola o item da resenha para o sabado que vem e avisa o valor carregado
+
+[Timer]
+# Todo dia, nao so na sexta: assim o item do sabado que vem esta SEMPRE no boteco e, se
+# alguem encerrar a resenha por engano, volta sozinho em menos de 24h. Em 12/12/2026 o
+# churrasco aconteceu com o boteco sem item nenhum e metade do pessoal nao lancou nada.
+# Como so cria quando falta, o Telegram sai uma vez por semana (domingo), nao todo dia.
+OnCalendar=*-*-* 09:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

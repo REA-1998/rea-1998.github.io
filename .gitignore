@@ -28,6 +28,7 @@
 !trava_presenca.py
 !resenha_evento.py
 !resenha_rateio.py
+!resenha_rolar.py
 !requirements.txt
 !deploy/
 !deploy/*

@@ -110,6 +110,27 @@ Pagamentos + no painel. O `PANEL_REFRESH_CMD` no `.env` faz o site atualizar na 
 - `racha-fechamento.{service,timer}` — congela o fechamento do mês (dia 1º, 08h20)
 - `racha-ronda.{service,timer}` — ronda diária contra dívida sem cobrança (10h)
 - `racha-caixa.{service,timer}` — confere o caixa contra o banco (10h05)
+- `racha-resenha.{service,timer}` — garante item de resenha no boteco (todo dia, 9h)
+
+## A resenha nunca pode ficar sem item
+
+Em 12/12/2026 o churrasco aconteceu com o boteco **sem nenhum item de resenha**: o evento
+de 05/12 tinha sido encerrado e ninguém criou o da semana. Ninguém conseguiu lançar, só 7
+de 13 presentes marcaram qualquer coisa no boteco, a contagem do dia acusou 28 unidades
+faltando e o rateio teve que ser passado na mão pelo WhatsApp.
+
+`resenha_rolar.py` roda **todo dia** às 9h e cria o item do sábado que vem quando ele não
+existe, copiando o valor do evento anterior, e avisa no Telegram. Como só cria quando
+falta, o aviso sai uma vez por semana (domingo) — e, se alguém encerrar a resenha por
+engano, o item volta sozinho em menos de 24h. Errar o valor é visível e se conserta num
+comando; ficar sem item é o que deixa o consumo sem lançar.
+
+Por isso `resenha_evento.py --encerrar` agora exige `--forcar`.
+
+`resenha_rateio.py` lança o rateio na lista de quem comeu e **confere junto**: quem está
+na lista e não marcou nada no boteco, e quem marcou e não está na lista. Essa conferência
+era feita na mão e só quando alguém lembrava.
+
 
 ## O caixa, e por que ele precisa de uma pessoa
 
