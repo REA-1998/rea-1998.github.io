@@ -27,6 +27,7 @@
 !presenca_auto.py
 !trava_presenca.py
 !resenha_evento.py
+!resenha_rateio.py
 !requirements.txt
 !deploy/
 !deploy/*
