@@ -10,6 +10,10 @@ Isto roda no servidor, lê a dívida da planilha e o RSVP do Apps Script, e devo
 "Não vou" quem passou. Só desfaz: nunca confirma presença de ninguém, nunca cobra, nunca
 mexe na planilha financeira. Quem pagar volta a poder confirmar na hora.
 
+Só age com a lista ABERTA. Depois das 13h do sábado (presenca_auto.py fecha a lista e
+os times são montados) aquele sábado é história: quem estourar o limite durante o dia
+é bloqueado no próximo racha, não no que já jogou (Mateus, 19/12/2026).
+
 Limite em TRAVA_PRESENCA no .env (padrão 90). A conta é o saldo em aberto do mês, o mesmo
 número da aba 💰 Financeiro do site.
 
@@ -81,10 +85,28 @@ def main():
     if not lista.get("ok"):
         print("Apps Script respondeu sem ok:", lista)
         return 1
+    # Depois das 13h do sabado a lista esta fechada e os times montados: aquele
+    # sabado virou historia e nao se mexe mais nele. Quem estourou o limite durante
+    # o dia (tipicamente o boteco da noite) e' bloqueado no PROXIMO, que e o que a
+    # trava faz sozinha quando o Apps Script virar para o sabado seguinte.
+    import conta as C
+    fechada = C.lista_fechada(lista.get("sabado"))
+    if fechada is None:
+        avisar(u"\u26A0\uFE0F <b>Trava de presen\u00e7a parada</b>\nN\u00e3o consegui "
+               u"ler a data do s\u00e1bado (%s), ent\u00e3o n\u00e3o mexi em "
+               u"ningu\u00e9m. Me avise." % (lista.get("sabado"),))
+        print("sabado ilegivel (%r) - nao mexo" % (lista.get("sabado"),))
+        return 1
+    if fechada:
+        print("Sabado %s - lista FECHADA (13h). Nao mexo: divida bloqueia o proximo."
+              % lista.get("sabado"))
+        return 0
+
     vou = [str(n).strip().title() for n in (lista.get("vou") or [])]
     deve = devedores()
     # quem o tesoureiro incluiu na mao fica de fora: ele pode ter recebido em
-    # dinheiro antes de lancar. A liberacao vale por 7 dias e e gravada pelo bot.
+    # dinheiro antes de lancar. A liberacao vale por UM racha (conta.liberacao_vale)
+    # e e gravada pelo bot no "presenca add".
     livres = _liberados()
     alvos = [(n, deve[n]) for n in vou
              if n in deve and n.upper() not in livres]

@@ -111,6 +111,34 @@ def liberacao_vale(iso, hoje=None):
     return d <= hoje <= sabado_de(d)
 
 
+HORA_FECHA_LISTA = 13   # racha-presenca.timer: sabado 13h, antes de montar os times
+
+
+def lista_fechada(sabado, agora=None):
+    """A lista de presenca de um sabado ja fechou?
+
+    Fecha as 13h do PROPRIO sabado, quando o presenca_auto.py marca "Nao vou" para
+    quem nao respondeu e os times sao montados. A partir dai aquele sabado e
+    historia: nenhuma rotina pode mudar quem estava nele.
+
+    Existe porque a trava de divida roda de 2 em 2 horas, nao so antes do corte. Em
+    19/12/2026 a rodada das 22h05 -- com o racha jogado e o boteco lancado -- tirou o
+    CHARLES da lista do dia. Divida bloqueia o proximo racha, nunca o que passou.
+
+    `sabado` e o que o Apps Script devolve: "DD/MM/AAAA". Devolve None quando nao
+    consegue ler a data: quem chama deve tratar isso como "nao sei" e NAO mexer, que
+    e o lado seguro -- deixar de travar custa um racha de credito, reescrever um
+    racha jogado estraga a sumula."""
+    agora = agora or datetime.datetime.now()
+    try:
+        d, m, a = [int(x) for x in str(sabado).strip().split("/")]
+        dia = datetime.date(a, m, d)
+    except (TypeError, ValueError):
+        return None
+    return agora >= datetime.datetime.combine(
+        dia, datetime.time(HORA_FECHA_LISTA, 0))
+
+
 def ordem_mes(mes):
     """'OUT 2026' -> (2026, 10). Serve para percorrer os meses na ordem certa."""
     p = str(mes or "").strip().upper().split()
