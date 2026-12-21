@@ -98,6 +98,16 @@ O que foi feito para o sistema não inventar sábado que não existe:
 - As outras rotinas seguem rodando: caixa, ronda, cobranças, painel e deploy. A trava de
   presença também, e sem efeito — ninguém confirma presença em recesso.
 
+**A mensalidade corre normalmente no recesso, e quem atrasar leva multa normalmente**
+(decisão do Mateus, 20/12/2026). O racha parar não para o custo: o campo continua sendo
+pago. Então a cobrança do dia 1º roda como em qualquer mês, e quem virar o mês devendo
+R$ 90,00 ou mais leva os R$ 30,00 da seção 5.
+
+Vale lembrar o que muda na prática: fora do recesso quem deve fica travado para jogar, e
+isso cobra sozinho. Em recesso não há presença para travar, então **a multa é o único
+lever que sobra** — é de se esperar que a inadimplência suba em janeiro, e vale olhar a
+cobrança do dia 1º com mais atenção que o normal.
+
 **Para voltar:** reativar as duas rotinas (`systemctl enable --now racha-presenca.timer
 racha-resenha.timer`) e abrir o 3º ciclo como manda a seção 4b.
 
