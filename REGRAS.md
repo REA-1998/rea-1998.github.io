@@ -1,6 +1,6 @@
 # Regras do Racha REA
 
-Escrito em 19/12/2026 e aprovado pelo Mateus. Tudo aqui foi lido do código que está
+Escrito em 19/12/2026, revisado em 20/12/2026. Tudo aqui foi lido do código que está
 no ar, não de memória. Onde o código não responde, está no fim como **⚠️ decidir**.
 
 Este arquivo é a regra escrita; o código é a regra que roda. Mudou um, muda o outro no
@@ -63,6 +63,44 @@ mesmo commit — senão volta a valer só o que está no código, e ninguém lê
   propósito: o nível divide a força, o Fiel decide quem entra primeiro.
 - **3 times** a partir de 24 confirmados; abaixo disso, 2.
 
+## 4b. Os ciclos do Craque do REA
+
+- O Craque do REA corre em **ciclos**, não no ano. Cada ciclo tem data de início e de
+  fim, e o ranking zera na virada.
+- **Fechar um ciclo tem uma ordem obrigatória:** primeiro o campeão entra no **Hall dos
+  Campeões**, depois a data vira. O ranking é calculado ao vivo a partir da data de
+  início — virar a data sem registrar **apaga o campeão do site**. Foi o que aconteceu
+  com o Pagode, campeão do 1º ciclo, que ficou meses sem aparecer em lugar nenhum.
+- Enquanto o ciclo está fechado, `CICLO_FIM` segura a tabela na **classificação final**.
+  Sem ela, o primeiro racha do ciclo seguinte entraria no ciclo já encerrado.
+- Para abrir um ciclo novo (em `gerar_painel.py`): `CICLO_INICIO` = data do primeiro
+  racha novo, `CICLO_FIM` = `None`, `CICLO_NUMERO` + 1, e o ciclo que fechou entra na
+  lista `HALL`. O título na tela e o card de ouro se ajustam sozinhos — saem do dicionário
+  `ciclo`, não de texto escrito no HTML.
+
+**Ciclos fechados**
+
+| Ciclo | Período | Rachas | Campeão | Vice |
+|---|---|---|---|---|
+| 1º | 31/01 a 25/07/2026 | 25 | Pagode (239) | Katito (237) |
+| 2º | 01/08 a 19/12/2026 | 21 | Alexandre (241) | Pagode (229) |
+
+## 4c. Recesso — o racha parado
+
+**Desde 20/12/2026 o racha está parado para a reforma do gramado**, com volta prevista
+para **fevereiro de 2027**.
+
+O que foi feito para o sistema não inventar sábado que não existe:
+
+- **Pausadas** as rotinas `racha-presenca` (fechava a lista todo sábado) e `racha-resenha`
+  (criava um item de resenha no boteco para o sábado seguinte — já tinha criado a
+  "Resenha 26/12" a R$ 25,00, encerrada em 20/12).
+- As outras rotinas seguem rodando: caixa, ronda, cobranças, painel e deploy. A trava de
+  presença também, e sem efeito — ninguém confirma presença em recesso.
+
+**Para voltar:** reativar as duas rotinas (`systemctl enable --now racha-presenca.timer
+racha-resenha.timer`) e abrir o 3º ciclo como manda a seção 4b.
+
 ## 5. Mensalidade
 
 - **R$ 90,00 por mês.**
@@ -113,8 +151,8 @@ Ordem, sempre: **1º boteco → 2º dívida antiga → 3º mensalidade e multa.*
 | a cada 15 min | atualiza o painel e concilia as cobranças |
 | 08h–22h, de 2 em 2h | trava de presença por dívida |
 | sábado 12h45 | trava, última rodada antes do corte |
-| **sábado 13h** | **fecha a lista e monta os times** |
-| diário 9h | garante o item de resenha do próximo sábado |
+| **sábado 13h** | **fecha a lista e monta os times** — *pausada no recesso* |
+| diário 9h | garante o item de resenha do próximo sábado — *pausada no recesso* |
 | diário 10h | ronda geral |
 | diário 10h05 | confere o caixa |
 | terça 9h | resumo da semana |
@@ -129,6 +167,9 @@ Ordem, sempre: **1º boteco → 2º dívida antiga → 3º mensalidade e multa.*
   commit**.
 - `.gitignore` é **lista de permissão**: script novo sem a linha `!nome.py` nunca chega ao
   GitHub.
+- **Nada de crase em mensagem de commit** escrita de fora por ssh: o shell de quem envia
+  expande o trecho entre crases e ele **some do commit sem erro nenhum**. Já comeu um
+  pedaço de duas mensagens (`123300f` e `fad0186`). Usar aspas ou negrito.
 
 ---
 
