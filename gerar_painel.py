@@ -21,9 +21,26 @@ MES_PAGTO = "JUL 2026"  # usado só se a aba do mês atual não existir
 MES_BALANCETE = "Jul 2026"
 # Início do ciclo atual do Craque — o ranking do Craque conta a partir desta data.
 CICLO_INICIO = datetime.date(2026, 8, 1)
+# Fim do ciclo. None = ciclo aberto (soma ate hoje). Com data, o ranking do Craque
+# para nela: e o que deixa a tabela do ciclo encerrado congelada na tela enquanto o
+# racha esta parado, sem o primeiro racha da volta entrar no ciclo que ja fechou.
+# Ao voltar: CICLO_INICIO = data do 1o racha novo, CICLO_FIM = None, e o ciclo que
+# fechou entra no HALL abaixo.
+CICLO_FIM = datetime.date(2026, 12, 19)
+CICLO_NUMERO = 2
 # Aviso da faixa preta do topo (editar conforme a fase do campeonato)
-AVISO_TOPO = ("🏆 1º ciclo: PAGODE campeão! · Torneio 25/07: ROSA campeão! · "
-              "🔄 Novo ciclo começou em 01/08 — todos zerados, disputa aberta!")
+AVISO_TOPO = ("👑 2º ciclo encerrado: ALEXANDRE campeão! · "
+              "⚽ Artilheiro 2026: KATITO, 119 gols · "
+              "🌱 Racha em recesso para a reforma do gramado — voltamos em fevereiro")
+
+# Hall dos Campeoes: o que sobra de cada ciclo depois que o ranking zera.
+# Numeros apurados da aba Lancamentos no dia em que o ciclo fechou.
+HALL = [
+    {"ciclo": u"1º ciclo", "periodo": u"31/01 a 25/07/2026", "rachas": 25,
+     "campeao": u"Pagode", "pontos": 239, "vice": u"Katito", "pontos_vice": 237},
+    {"ciclo": u"2º ciclo", "periodo": u"01/08 a 19/12/2026", "rachas": 21,
+     "campeao": u"Alexandre", "pontos": 241, "vice": u"Pagode", "pontos_vice": 229},
+]
 
 # Pix do racha (chave aleatória dedicada — não expõe dados pessoais)
 PIX_CHAVE = "1716f630-fb4e-45a5-ba26-7629786fcad2"
@@ -477,6 +494,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     <button data-aba="presenca" class="ativo">✅ Presença</button>
     <button data-aba="times">👥 Times</button>
     <button data-aba="craque">🏆 Craque</button>
+    <button data-aba="hall">👑 Campeões</button>
     <button data-aba="artilharia">⚽ Artilharia</button>
     <button data-aba="fiel">⭐ Atleta Fiel</button>
     <button data-aba="estat">📊 Estatísticas</button>
@@ -546,8 +564,17 @@ TEMPLATE = r"""<!DOCTYPE html>
   </section>
 
   <section id="craque">
-    <h2>🏆 Craque do REA 2026</h2>
+    <h2 id="h2-craque">🏆 Craque do REA</h2>
+    <p id="craque-sub" style="font-size:.72rem;color:#888;margin:-6px 0 10px"></p>
     <table><thead><tr><th></th><th>Atleta</th><th class="num">Pontos</th></tr></thead><tbody id="tb-craque"></tbody></table>
+  </section>
+
+  <section id="hall">
+    <h2>👑 Hall dos Campeões</h2>
+    <div id="hall-lista"></div>
+    <p style="font-size:.72rem;color:#888;margin-top:10px">
+      Cada ciclo do Craque do REA fecha com um campeão. Quando o ciclo novo começa o
+      ranking zera — aqui fica o registro de quem levou.</p>
   </section>
 
   <section id="artilharia">
@@ -686,8 +713,9 @@ document.getElementById('ciclo').textContent = D.aviso_topo;
 
 // cards
 const lider = D.ranking.craque[0], art = D.ranking.artilharia[0];
+const CIC = D.ciclo || {};
 document.getElementById('cards').innerHTML = `
-  <div class="card ouro"><div class="rotulo">🏆 Craque do REA</div>
+  <div class="card ouro"><div class="rotulo">${CIC.encerrado?'👑 Campeão do '+CIC.numero+'º ciclo':'🏆 Craque do REA'}</div>
     <div class="valor">${lider.nome}</div><div class="extra">${lider.total} pontos</div></div>
   <div class="card"><div class="rotulo">⚽ Artilheiro</div>
     <div class="valor">${art.nome}</div><div class="extra">${art.total} gols</div></div>
@@ -704,6 +732,24 @@ function tabelaRank(id, itens, unidade){
 }
 tabelaRank('tb-craque', D.ranking.craque);
 tabelaRank('tb-artilharia', D.ranking.artilharia);
+
+// Craque: o titulo diz de que ciclo e a tabela, e se ele ja fechou. Sai daqui e nao
+// do HTML para ninguem precisar lembrar de editar o texto na virada do ciclo.
+if (CIC.numero) {
+  document.getElementById('h2-craque').textContent =
+    (CIC.encerrado?'👑':'🏆') + ' Craque do REA — ' + CIC.numero + 'º ciclo'
+    + (CIC.encerrado?' (encerrado)':'');
+  document.getElementById('craque-sub').textContent =
+    CIC.periodo + (CIC.encerrado?' · classificação final':' · em disputa');
+}
+
+// Hall dos Campeoes: o mais recente em cima
+document.getElementById('hall-lista').innerHTML = (D.hall||[]).slice().reverse().map(h=>`
+  <div class="card ouro" style="margin-bottom:10px">
+    <div class="rotulo">👑 ${h.ciclo} · ${h.periodo} · ${h.rachas} rachas</div>
+    <div class="valor">${h.campeao}</div>
+    <div class="extra">${h.pontos} pontos · 2º ${h.vice} (${h.pontos_vice})</div>
+  </div>`).join('') || '<p class="vazio">—</p>';
 
 // atleta fiel
 document.getElementById('tb-fiel').innerHTML = D.ranking.fiel_tab.map(x=>`

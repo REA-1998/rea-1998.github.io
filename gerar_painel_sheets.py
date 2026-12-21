@@ -319,7 +319,8 @@ def dados_ranking(T):
         atletas.add(a)
         pp, g, vp, bp, cp = (nf(r["presenca_pts"]), nf(r["gols"]), nf(r["vitoria_pts"]),
                              nf(r["bola_pts"]), nf(r["cartao_pts"]))
-        if d >= G.CICLO_INICIO:
+        # o ciclo encerrado tem data de fim: racha depois dela e do ciclo seguinte
+        if d >= G.CICLO_INICIO and (G.CICLO_FIM is None or d <= G.CICLO_FIM):
             craque[a] += pp + vp + bp + cp
         arti[a] += g
         vit[a] += vp
@@ -569,6 +570,12 @@ def montar(T):
     return {
         "gerado_em": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
         "aviso_topo": G.AVISO_TOPO,
+        "hall": G.HALL,
+        "ciclo": {"numero": G.CICLO_NUMERO,
+                  "encerrado": G.CICLO_FIM is not None,
+                  "periodo": "%s a %s" % (
+                      G.CICLO_INICIO.strftime("%d/%m/%Y"),
+                      G.CICLO_FIM.strftime("%d/%m/%Y") if G.CICLO_FIM else "hoje")},
         "ultimo_racha": dados_ultimo(T),
         "ranking": dados_ranking(T),
         "financeiro": dados_financeiro(T),
