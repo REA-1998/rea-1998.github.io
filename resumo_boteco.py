@@ -44,11 +44,15 @@ def sheets():
     return gspread.authorize(creds).open_by_key(os.environ["SHEET_ID"])
 
 
-def montar(sh, detalhe="mes"):
+def montar(sh, detalhe="mes", nomes=False):
     """Monta o relatorio do boteco.
 
     detalhe="mes"    -> a lista por atleta cobre o mes (e o que cai na terca as 9h)
     detalhe="semana" -> a lista por atleta cobre so os ultimos 7 dias (comando do bot)
+
+    nomes=False -> no bloco "Quem marcou" sai so a contagem. E o padrao porque o resumo
+    cai sozinho toda terca e a mesma lista de nomes do mes se repetia semana apos semana.
+    nomes=True  -> lista quem marcou. So quando o Mateus PEDE (comando boteco no bot).
 
     O que esta em ABERTO continua sempre apurado no mes, porque a divida e mensal.
     """
@@ -130,7 +134,7 @@ def montar(sh, detalhe="mes"):
             continue
         if d >= semana:
             saiu_sem[str(c.get("produto", "")).strip()] += int(nf(c.get("qtd")))
-    bloco_srv = resumo_servicos(prods, cons, semana, ini_mes)
+    bloco_srv = resumo_servicos(prods, cons, semana, ini_mes, nomes)
     if bloco_srv:
         L.append("")
         L.append(bloco_srv)
@@ -192,9 +196,12 @@ def e_servico(p):
     return not com_estoque(p)
 
 
-def resumo_servicos(prods, cons, semana, ini_mes):
+def resumo_servicos(prods, cons, semana, ini_mes, nomes=False):
     """Itens sem prateleira (resenha, água de coco...): quantos marcaram, na semana e no
-    mês, e quem. Agrupa por categoria — não é tudo resenha."""
+    mês. Agrupa por categoria — não é tudo resenha.
+
+    Com nomes=True diz tambem QUEM marcou. Sem, so a contagem: no resumo automatico a
+    lista do mes se repetia toda semana sem nada de novo."""
     servicos = {str(p["produto"]).strip(): str(p.get("categoria", "")).strip()
                 for p in prods if e_servico(p)}
     if not servicos:
@@ -227,7 +234,8 @@ def resumo_servicos(prods, cons, semana, ini_mes):
         for nome in sorted(itens):
             linhas.append(f"  • {nome}: <b>{sem.get(nome, 0)}</b> na semana · "
                           f"{mes[nome]} no mês")
-            linhas.append("     " + ", ".join(sorted(set(quem[nome]))))
+            if nomes:
+                linhas.append("     " + ", ".join(sorted(set(quem[nome]))))
     return chr(10).join(linhas)
 
 

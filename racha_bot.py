@@ -569,7 +569,7 @@ async def cmd_boteco(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     detalhe = "mes" if _re.search(r"m[eê]s", txt) else "semana"
     await update.message.reply_text("🍺 Levantando o boteco...")
     try:
-        rel = await asyncio.to_thread(RB.montar, sheet(), detalhe)
+        rel = await asyncio.to_thread(RB.montar, sheet(), detalhe, True)
     except Exception as e:
         await update.message.reply_text(f"❌ Nao consegui montar o resumo: {e}")
         return
@@ -1509,7 +1509,7 @@ lanço no painel.
   • <code>posicao NOME ZAGUEIRO</code> — <b>altera</b> a posição (gol, zag, vol, mei, ata também valem)
 
 🍺 <b>Boteco</b>
-  • <code>boteco</code> — consumo da semana, quem deve, resenha e estoque
+  • <code>boteco</code> — consumo da semana, quem deve, quem marcou resenha e estoque
   • <code>boteco mes</code> — o mês inteiro
   • <code>desfazer NOME</code> — apaga o último lançamento do boteco dele
 
